@@ -4,11 +4,17 @@
 #include <juce_audio_formats/juce_audio_formats.h>
 #include "PluginProcessor.h"
 
-// Editor V4: la onda pintable es la firma visual (centro absoluto,
-// gradiente de energia, cristal luminoso), zoom de precision con
-// snap, monitor MIX/DELTA/ORIGINAL, presets, medidores y 15 tarjetas.
-// Negro premium analogico que brilla, un color por efecto.
-// Todo dibujado con juce::Graphics, sin imagenes externas.
+#include <atomic>
+#include <thread>
+
+// Editor V5: otra interfaz. Grafito mate, un solo acento, mucho aire.
+// Tres zonas que se entienden sin manual:
+//   arriba  barra fina (logo, estado, MIX/DELTA/ORIGINAL, preset)
+//   centro  la onda gigante, protagonista, con zoom y snap
+//   abajo   fila de 10 efectos + 4 knobs del efecto activo
+// Rendimiento: la onda se dibuja una vez en una imagen cacheada
+// (piramide de picos, O(pixels)) y el timer solo repinta el playhead
+// y los medidores. Sin glow pulsante, sin grano, sin tornillos.
 class TrazoEditor final : public juce::AudioProcessorEditor,
                           public juce::DragAndDropContainer,
                           public juce::FileDragAndDropTarget,
@@ -22,7 +28,6 @@ public:
     void resized() override;
     bool keyPressed (const juce::KeyPress&) override;
 
-    // Arrastrar un archivo de audio sobre la ventana = carga instantanea.
     bool isInterestedInFileDrag (const juce::StringArray& files) override;
     void fileDragEnter (const juce::StringArray&, int, int) override;
     void fileDragExit (const juce::StringArray&) override;
@@ -36,51 +41,50 @@ private:
                                float rotaryEndAngle, juce::Slider&) override;
         void drawButtonBackground (juce::Graphics&, juce::Button&,
                                    const juce::Colour& backgroundColour,
-                                   bool shouldDrawButtonAsHighlighted,
-                                   bool shouldDrawButtonAsDown) override;
+                                   bool highlighted, bool down) override;
         void drawButtonText (juce::Graphics&, juce::TextButton&,
-                             bool shouldDrawButtonAsHighlighted,
-                             bool shouldDrawButtonAsDown) override;
+                             bool highlighted, bool down) override;
         juce::Font getTextButtonFont (juce::TextButton&, int buttonHeight) override;
     };
 
-    struct EffectCard final : public juce::Component
+    // Pildora de efecto: nombre + punto de color. Plana, sin glow.
+    struct EffectPill final : public juce::Component
     {
         trazo::Effect effect = trazo::Effect::Swell;
         juce::Colour colour;
         bool selected = false;
-        float glowPhase = 0.0f; // pulso suave de la seleccionada
         std::function<void (trazo::Effect)> onSelect;
-
         void paint (juce::Graphics&) override;
         void mouseDown (const juce::MouseEvent&) override;
         void mouseEnter (const juce::MouseEvent&) override { repaint(); }
         void mouseExit (const juce::MouseEvent&) override { repaint(); }
     };
 
-    // Onda: regla de compases, zonas con glow, playhead.
-    // Pincel pinta, goma despinta lo que toca (parte zonas).
     struct WaveformView final : public juce::Component
     {
         enum class Tool { Brush, Eraser };
 
         std::function<void (double, double)> onPaintRegion;
         std::function<void (double)> onClickAt;
-        std::function<void ()> onEraseBegin;              // para el undo
+        std::function<void ()> onEraseBegin;
         std::function<void (double, double)> onEraseRange;
+        std::function<void ()> onEraseEnd;
         std::function<juce::Colour (trazo::Effect)> colourFor;
 
         Tool tool = Tool::Brush;
-        // Snap al pintar/borrar: 0=off, 1=compas, 2=tiempo, 3=16avo.
-        int snapMode = 3;
-        float glowPhase = 0.0f;
-        void setSnapshot (const trazo::StereoBuffer& buffer, double bpm,
-                          double startPpq, int timeSigNumerator);
+        int snapMode = 3; // 0 off, 1 compas, 2 tiempo, 3 1/16
+
+        // Picos base cada 1 ms + piramide (cada nivel duplica el bucket).
+        // Se construye una vez por captura/carga y se extiende de a
+        // pedazos mientras captura: nunca se copia la captura entera.
+        void setPeaks (std::vector<float> basePeaks, double durationSec,
+                       double bpm, double startPpq, int timeSigNumerator);
+        void appendPeaks (const std::vector<float>& more, double durationSec);
+        void setTiming (double bpm, double startPpq, int timeSigNumerator);
         void setRegions (const std::vector<trazo::Region>& newRegions, int selectedIndex);
         void setCurrentEffect (trazo::Effect e) { currentEffect = e; }
         void setPlayhead (double offsetSeconds);
         double duration() const { return durationSeconds; }
-        // Zoom horizontal: factor >1 acerca, centrado en un tiempo.
         void zoomBy (double factor, double centreSeconds);
         void zoomFit();
         bool isZoomed() const { return viewDuration > 0.0; }
@@ -88,8 +92,10 @@ private:
         {
             return viewDuration > 0.0 ? viewDuration : durationSeconds;
         }
+        void invalidate() { cacheDirty = true; repaint(); }
 
         void paint (juce::Graphics&) override;
+        void resized() override { cacheDirty = true; }
         void mouseDown (const juce::MouseEvent&) override;
         void mouseDrag (const juce::MouseEvent&) override;
         void mouseUp (const juce::MouseEvent&) override;
@@ -98,6 +104,9 @@ private:
         void mouseDoubleClick (const juce::MouseEvent&) override;
 
     private:
+        void rebuildPyramid();
+        void rebuildCache();
+        float peakInRange (double t0, double t1) const;
         double xToSeconds (int x) const;
         float secondsToX (double seconds) const;
         double snapSeconds (double seconds) const;
@@ -106,15 +115,11 @@ private:
         juce::Rectangle<float> rulerArea() const;
         juce::Rectangle<float> scrollArea() const;
         bool erasingNow (const juce::MouseEvent&) const;
+        void repaintDragArea (double a, double b);
 
-        std::vector<float> peaks;      // picos cada 1 ms: zoom preciso
-        double peaksPerSecond = 1000.0;
-        double viewStart = 0.0;        // segundos visibles desde aca
-        double viewDuration = 0.0;     // 0 = todo (fit)
-        bool panning = false;
-        bool scrolling = false;
-        double panStartView = 0.0;
-        int panStartX = 0;
+        std::vector<std::vector<float>> pyramid; // [0]=1ms, [1]=2ms, ...
+        double viewStart = 0.0;
+        double viewDuration = 0.0; // 0 = fit
         double durationSeconds = 0.0;
         double bpm = 0.0;
         double startPpq = 0.0;
@@ -124,15 +129,20 @@ private:
         trazo::Effect currentEffect = trazo::Effect::Swell;
         bool dragging = false;
         bool dragErasing = false;
+        bool panning = false;
+        bool scrolling = false;
+        double panStartView = 0.0;
+        int panStartX = 0;
         double dragStart = 0.0, dragNow = 0.0, lastErasePos = 0.0;
         double playheadSeconds = -1.0;
+        juce::Image cache;
+        bool cacheDirty = true;
     };
 
-    // Boton secundario arrastrable (exportar clip / solo FX).
     struct DragClipButton final : public juce::Component
     {
         std::function<void()> onDragStart;
-        juce::String title, readyHint, idleHint;
+        juce::String title;
         bool ready = false;
         void paint (juce::Graphics&) override;
         void mouseDrag (const juce::MouseEvent&) override;
@@ -144,8 +154,8 @@ private:
     };
 
     void timerCallback() override;
-    void refreshCapture();
-    void syncRegionsToProcessor();
+    void rebuildPeaksFromCapture();
+    void syncRegionsToProcessor (bool requestRenderNow = true);
     void selectEffect (trazo::Effect);
     void loadKnobsForCurrentEffect();
     void updateKnobLabels();
@@ -154,7 +164,7 @@ private:
     void pushUndo();
     void undo();
     void redo();
-    bool renderToTempFile (bool fxOnly);
+    void prepareExportFilesAsync();
     void saveWavWithChooser();
     void loadAudioFile (const juce::File&);
     void chooseAudioFile();
@@ -167,11 +177,11 @@ private:
     TrazoProcessor& processor;
     TrazoLookAndFeel lookAndFeel;
 
-    std::array<EffectCard, trazo::kNumEffects> effectCards;
+    std::array<EffectPill, trazo::kNumEffects> effectPills;
     WaveformView waveform;
-    std::array<juce::Slider, 4> knobs;   // MIX + 3 parametros
+    std::array<juce::Slider, 4> knobs;
     std::array<juce::Label, 4> knobLabels;
-    juce::Label effectTitleLabel, hintLabel, alignLabel;
+    juce::Label effectTitleLabel, alignLabel, statusLabel;
     juce::TextButton brushButton { "Pincel" };
     juce::TextButton eraserButton { "Goma" };
     juce::TextButton loadButton { "Cargar audio" };
@@ -195,20 +205,26 @@ private:
     trazo::Effect currentEffect = trazo::Effect::Swell;
     std::vector<trazo::Region> regions;
     int selectedRegion = -1;
-    double lastCaptureDuration = -1.0;
-    bool renderDirty = true;
+    int peaksBuiltSamples = 0;
+    int lastCaptureGeneration = -1;
+    bool exportDirty = true;
     bool fileDragOver = false;
     juce::File renderedFile, renderedFxFile;
     juce::String loadedFileName;
+    juce::String lastStatusText, lastAlignText;
+    juce::Rectangle<int> meterBounds;
+    bool pendingKnobSync = false;
+    juce::int64 lastKnobChangeMs = 0;
 
     std::vector<std::vector<trazo::Region>> undoStack, redoStack;
 
-    juce::Rectangle<int> headerBounds, bottomPanelBounds, toolbarBounds,
-        meterBounds;
-    juce::String statusText, lastBpmText, lastAlignText;
-    juce::Colour statusColour;
-    juce::Image grainImage;
-    float glowPhase = 0.0f;
+    // Hilos de fondo del editor: miembros con join en el destructor y
+    // SafePointer en los callbacks (V4 despegaba el hilo de carga con
+    // `this` crudo: cerrar el editor cargando = use-after-free).
+    std::thread loadThread;
+    std::thread exportThread;
+    std::atomic<bool> exportBusy { false };
+    std::atomic<int> loadGeneration { 0 };
 
     JUCE_DECLARE_NON_COPYABLE_WITH_LEAK_DETECTOR (TrazoEditor)
 };

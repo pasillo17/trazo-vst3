@@ -1,4 +1,4 @@
-// Prueba del motor DSP V4 sin JUCE: renderiza los 15 efectos sobre una
+// Prueba del motor DSP V5 sin JUCE: renderiza los 10 efectos sobre una
 // voz sintetica y verifica niveles, ausencia de clipping, valores
 // validos, que cada efecto realmente cambia el audio, colas, swell
 // prolijo V4 (crecimiento, pico antes del gap, HPF), delta exacto,
@@ -7,6 +7,7 @@
 
 #include "TrazoDSP.h"
 #include <cstdio>
+#include <chrono>
 
 int main()
 {
@@ -243,7 +244,7 @@ int main()
         if (! gone.empty()) ++failures;
     }
 
-    // Los 15 juntos, como una sesion real cargada.
+    // Los 10 juntos, como una sesion real cargada.
     {
         std::vector<trazo::Region> regions;
         for (int i = 0; i < trazo::kNumEffects; ++i)
@@ -262,6 +263,38 @@ int main()
         std::printf ("TODOS    len=%.2fs peak=%.3f finite=%s\n",
                      out.duration(), peak, finite ? "si" : "NO");
         if (! finite || peak > 1.0f) ++failures;
+    }
+
+    // Compatibilidad V5: un efecto legacy removido no rompe el render.
+    {
+        trazo::Region r;
+        r.effect = trazo::Effect::Crush; r.start = 2.0; r.end = 3.0;
+        const auto out = trazo::renderRegions (src, { r }, 120.0);
+        const auto [peak, finite] = peakOf (out);
+        std::printf ("LEGACY crush no-op peak=%.3f finite=%s\n", peak,
+                     finite ? "si" : "NO");
+        if (! finite || peak > 1.0f) ++failures;
+        if (trazo::kNumEffects != 10) ++failures;
+    }
+
+    // Tiempo de render de una sesion cargada (referencia de velocidad).
+    {
+        std::vector<trazo::Region> regions;
+        for (int i = 0; i < trazo::kNumEffects; ++i)
+        {
+            trazo::Region r;
+            r.effect = trazo::effectFromIndex (i);
+            r.start = 0.3 + i * 0.5; r.end = 0.7 + i * 0.5;
+            const auto st = trazo::defaultSettings (r.effect);
+            r.mix = st.mix; r.params = st.params;
+            regions.push_back (r);
+        }
+        const auto t0 = std::chrono::steady_clock::now();
+        const auto out = trazo::renderRegions (src, regions, 120.0);
+        const double ms = std::chrono::duration<double, std::milli> (
+            std::chrono::steady_clock::now() - t0).count();
+        std::printf ("RENDER 10 zonas / 6 s: %.1f ms (len=%.2fs)\n",
+                     ms, out.duration());
     }
 
     std::printf (failures ? "FALLAS: %d\n" : "TODOS LOS EFECTOS OK\n", failures);

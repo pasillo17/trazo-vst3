@@ -1,5 +1,5 @@
 #pragma once
-// TRAZO V4 — motor de efectos offline, calidad de estudio.
+// TRAZO V5 — motor de efectos offline, calidad de estudio.
 // Es el toque final creativo sobre una voz YA mezclada: reverse reverb,
 // delays creativos, detalle tipo Feid. Todo se renderiza offline (sin
 // limite de CPU de tiempo real), con crossfades en los bordes de cada
@@ -7,6 +7,7 @@
 // Sin dependencias de JUCE para poder probarlo solo (Tests/dsp_test.cpp).
 
 #include <algorithm>
+#include <atomic>
 #include <array>
 #include <cmath>
 #include <cstddef>
@@ -27,11 +28,29 @@ enum class Effect
     Swell, Filter, Pan, Gate, Crush, Octave
 };
 
-inline constexpr int kNumEffects = 15;
-
+// V5: 10 efectos, los necesarios. Los valores del enum NO cambian
+// (compatibilidad con proyectos V1-V4); DEMON/GATE/FILTER/PAN/CRUSH
+// quedan solo como valores legacy para poder leer estados viejos.
+inline constexpr int kNumEffects = 10;
+inline constexpr int kEffectSlots = 15; // indices legacy del enum
+inline constexpr std::array<Effect, kNumEffects> kEffects {
+    Effect::Swell, Effect::Throw, Effect::Delay, Effect::Reverb,
+    Effect::Reverse, Effect::Stutter, Effect::Tape, Effect::Doubler,
+    Effect::Octave, Effect::Phone
+};
+inline bool isKeptEffect (Effect e)
+{
+    for (auto k : kEffects) if (k == e) return true;
+    return false;
+}
 inline Effect effectFromIndex (int i)
 {
-    return (Effect) std::max (0, std::min (kNumEffects - 1, i));
+    return kEffects[(std::size_t) std::max (0, std::min (kNumEffects - 1, i))];
+}
+// Indice guardado en el proyecto (enum crudo V1-V4).
+inline Effect legacyEffectFromIndex (int i)
+{
+    return (Effect) std::max (0, std::min (kEffectSlots - 1, i));
 }
 
 inline const char* effectName (Effect e)
@@ -76,23 +95,19 @@ inline EffectSettings defaultSettings (Effect e)
         case Effect::Throw:   s = { 0.70f, { 0.10f, 0.50f, 0.50f } }; break;
         case Effect::Delay:   s = { 0.45f, { 0.10f, 0.42f, 0.70f } }; break;
         case Effect::Stutter: s = { 0.85f, { 0.50f, 0.35f, 0.40f } }; break;
-        case Effect::Gate:    s = { 0.85f, { 0.50f, 0.55f, 0.10f } }; break;
-        case Effect::Filter:  s = { 0.90f, { 0.35f, 0.45f, 0.15f } }; break;
         case Effect::Tape:    s = { 0.90f, { 0.50f, 0.30f, 0.35f } }; break;
-        case Effect::Demon:   s = { 0.80f, { 0.58f, 0.40f, 0.35f } }; break;
         case Effect::Doubler: s = { 0.45f, { 0.50f, 0.45f, 0.55f } }; break;
         case Effect::Phone:   s = { 0.85f, { 0.50f, 0.45f, 0.50f } }; break;
-        case Effect::Pan:     s = { 0.80f, { 0.40f, 0.75f, 0.20f } }; break;
-        case Effect::Crush:   s = { 0.55f, { 0.55f, 0.40f, 0.55f } }; break;
         case Effect::Reverb:  s = { 0.45f, { 0.55f, 0.55f, 0.30f } }; break;
         case Effect::Octave:  s = { 0.45f, { 0.15f, 0.50f, 0.50f } }; break; // abajo: peso
+        default: break; // legacy removidos en V5
     }
     return s;
 }
 
 inline const char* effectParamName (Effect e, int index)
 {
-    static const char* names[kNumEffects][3] = {
+    static const char* names[kEffectSlots][3] = {
         { "Division",  "Feedback",   "Tono"       }, // Throw
         { "Largo",     "Tono",       "Tremolo"    }, // Reverse
         { "Rate",      "Gate",       "Build"      }, // Stutter
@@ -130,7 +145,7 @@ inline const std::vector<Preset>& presets()
         { "Throw de coro",      Effect::Throw,   { 0.75f, { 0.10f, 0.55f, 0.45f } } },
         { "Eco que florece",    Effect::Delay,   { 0.50f, { 0.62f, 0.55f, 0.85f } } },
         { "Reverb que florece", Effect::Reverb,  { 0.50f, { 0.62f, 0.50f, 0.55f } } },
-        { "Sombra",             Effect::Demon,   { 0.70f, { 0.42f, 0.55f, 0.30f } } },
+        { "Sombra",             Effect::Octave,  { 0.62f, { 0.15f, 0.38f, 0.30f } } },
         { "Peso",               Effect::Octave,  { 0.50f, { 0.15f, 0.42f, 0.35f } } },
         { "Brillo",             Effect::Octave,  { 0.38f, { 0.50f, 0.65f, 0.70f } } },
         { "Telefono roto",      Effect::Phone,   { 0.92f, { 0.72f, 0.65f, 0.30f } } },
@@ -177,7 +192,7 @@ inline std::string effectParamDisplay (Effect e, int index, float value)
         const char* names[4] = { "3/16", "1/8", "1/4", "3/8" };
         return names[std::min (3, (int) (p * 4.0f))];
     }
-    if ((e == Effect::Stutter || e == Effect::Gate || e == Effect::Pan) && index == 0)
+    if ((e == Effect::Stutter) && index == 0)
     {
         const char* names[4] = { "1/8", "1/16", "1/32", "1/64" };
         return names[std::min (3, (int) (p * 4.0f))];
@@ -192,27 +207,6 @@ inline std::string effectParamDisplay (Effect e, int index, float value)
     }
     if (e == Effect::Octave && index == 0)
         return p < 0.34f ? "-12 st" : (p < 0.67f ? "+12 st" : "Ambas");
-    if (e == Effect::Demon && index == 0)
-    {
-        std::snprintf (buf, sizeof (buf), "-%d st", (int) std::lround (p * 12.0f));
-        return buf;
-    }
-    if (e == Effect::Crush && index == 0)
-    {
-        std::snprintf (buf, sizeof (buf), "%d bits", (int) std::lround (16.0f - p * 14.0f));
-        return buf;
-    }
-    if (e == Effect::Crush && index == 1)
-    {
-        std::snprintf (buf, sizeof (buf), "x%d", (int) std::lround (1.0f + p * p * 31.0f));
-        return buf;
-    }
-    if (e == Effect::Filter && index == 2)
-        return p < 0.34f ? "LP cierra" : (p < 0.67f ? "BP barre" : "HP abre");
-    if (e == Effect::Gate && index == 2)
-        return p < 0.34f ? "Recto" : (p < 0.67f ? "Contratiempo" : "3-3-2");
-    if (e == Effect::Pan && index == 2)
-        return p < 0.34f ? "Suave" : (p < 0.67f ? "Triangulo" : "Cuadrada");
     return pct();
 }
 
@@ -1030,74 +1024,6 @@ namespace detail
                 replace (wet);
                 break;
             }
-            case Effect::Gate:
-            {
-                const double stepSec = beat * rateBeats (p0);
-                std::array<std::vector<float>, 2> wet = seg;
-                const double duty = 0.15 + 0.8 * p1;
-                auto stepOn = [&] (long step) -> bool
-                {
-                    if (p2 < 0.34f) return true;                    // recto
-                    if (p2 < 0.67f) return (step % 2) == 1;         // contratiempo
-                    const long pat = ((step % 8) + 8) % 8;          // 3-3-2
-                    return pat == 0 || pat == 3 || pat == 6;
-                };
-                for (int c = 0; c < 2; ++c)
-                    for (std::size_t i = 0; i < segLen; ++i)
-                    {
-                        const double t = (double) i / sr;
-                        const long step = (long) std::floor (t / stepSec);
-                        const double phase = t / stepSec - (double) step;
-                        float g = 0.0f;
-                        if (stepOn (step) && phase < duty)
-                        {
-                            const double edge = std::min (phase, duty - phase) * stepSec;
-                            const double smooth = 0.004; // 4 ms
-                            g = edge >= smooth ? 1.0f
-                                : (float) (0.5 - 0.5 * std::cos (kPi * edge / smooth));
-                        }
-                        wet[(std::size_t) c][i] = seg[(std::size_t) c][i] * g;
-                    }
-                replace (wet);
-                break;
-            }
-            case Effect::Filter:
-            {
-                std::array<std::vector<float>, 2> wet;
-                const double target = 120.0 * std::pow (2.0, p0 * 6.5); // 120 Hz .. 10.8 kHz
-                const double q = 0.7 + 7.0 * p1 * p1;
-                for (int c = 0; c < 2; ++c)
-                {
-                    auto& w = wet[(std::size_t) c];
-                    w.assign (segLen, 0.0f);
-                    Biquad stage1, stage2;
-                    for (std::size_t i = 0; i < segLen; ++i)
-                    {
-                        if ((i & 31) == 0)
-                        {
-                            const double t = (double) i / (double) segLen;
-                            const double sweep = std::pow (t, 1.35);
-                            double freq;
-                            FilterType type;
-                            if (p2 < 0.34f)      { type = FilterType::Lowpass;
-                                                   freq = std::exp (lerp ((float) std::log (17500.0),
-                                                                          (float) std::log (target), (float) sweep)); }
-                            else if (p2 < 0.67f) { type = FilterType::Bandpass;
-                                                   freq = std::exp (lerp ((float) std::log (300.0),
-                                                                          (float) std::log (target * 2.2), (float) sweep)); }
-                            else                 { type = FilterType::Highpass;
-                                                   freq = std::exp (lerp ((float) std::log (target),
-                                                                          (float) std::log (30.0), (float) sweep)); }
-                            stage1.set (type, sr, freq, q);
-                            stage2.set (type, sr, freq, q * 0.8);
-                        }
-                        float v = stage2.process (stage1.process (seg[(std::size_t) c][i]));
-                        w[i] = v * (1.0f / (1.0f + 0.35f * p1)); // compensar resonancia
-                    }
-                }
-                replace (wet);
-                break;
-            }
             case Effect::Tape:
             {
                 std::array<std::vector<float>, 2> wet;
@@ -1125,28 +1051,6 @@ namespace detail
                         v = softClip (v, 1.0f + 2.2f * p2) * (0.72f + 0.15f * p2);
                         w[i] = v;
                         pos += rate;
-                    }
-                }
-                replace (wet);
-                break;
-            }
-            case Effect::Demon:
-            {
-                const double semis = p0 * 12.0;
-                auto wet = pitchShift (seg, std::pow (2.0, -semis / 12.0));
-                for (int c = 0; c < 2; ++c)
-                {
-                    // Formante-ish: resonancias vocales corridas hacia
-                    // abajo menos que el tono (voz grande, no ardilla inversa).
-                    const double formantScale = 1.0 - 0.45 * p1;
-                    Biquad peak1, peak2, lp;
-                    peak1.set (FilterType::Peaking, sr, 520.0 * formantScale, 1.1, 3.5 * p1);
-                    peak2.set (FilterType::Peaking, sr, 1450.0 * formantScale, 1.3, 2.5 * p1);
-                    lp.set (FilterType::Lowpass, sr, 5200.0 - 2600.0 * p1, 0.7);
-                    for (auto& v : wet[(std::size_t) c])
-                    {
-                        v = lp.process (peak2.process (peak1.process (v)));
-                        v = softClip (v, 1.0f + 1.8f * p2) * (0.82f + 0.12f * p2);
                     }
                 }
                 replace (wet);
@@ -1201,67 +1105,6 @@ namespace detail
                         // Saturacion paralela: cuerpo sin perder palabra.
                         w[i] = (0.72f * softClip (v, 1.4f + 3.2f * p0)
                                 + 0.28f * v) * 1.05f;
-                    }
-                }
-                replace (wet);
-                break;
-            }
-            case Effect::Pan:
-            {
-                const double rate = 1.0 / (beat * rateBeats (p0));
-                std::array<std::vector<float>, 2> wet;
-                wet[0].assign (segLen, 0.0f);
-                wet[1].assign (segLen, 0.0f);
-                for (std::size_t i = 0; i < segLen; ++i)
-                {
-                    const double phase = 2.0 * kPi * rate * (double) i / sr;
-                    double shape = std::sin (phase);
-                    if (p2 >= 0.34f && p2 < 0.67f)
-                        shape = 2.0 / kPi * std::asin (std::sin (phase)); // triangulo
-                    else if (p2 >= 0.67f)
-                        shape = std::tanh (2.6 * std::sin (phase));       // cuadrada suave
-                    const double pan = shape * p1; // -1..1
-                    // Ley de paneo de igual potencia.
-                    const double angle = (pan + 1.0) * kPi / 4.0;
-                    const float gL = (float) (std::cos (angle) * 1.4142);
-                    const float gR = (float) (std::sin (angle) * 1.4142);
-                    const float mono = 0.5f * (seg[0][i] + seg[1][i]);
-                    wet[0][i] = mono * gL;
-                    wet[1][i] = mono * gR;
-                }
-                replace (wet);
-                break;
-            }
-            case Effect::Crush:
-            {
-                std::array<std::vector<float>, 2> wet;
-                const double bits = 16.0 - p0 * 14.0;
-                const double levels = std::pow (2.0, bits);
-                const int hold = std::max (1, (int) std::lround (1.0 + p1 * p1 * 31.0));
-                for (int c = 0; c < 2; ++c)
-                {
-                    auto& w = wet[(std::size_t) c];
-                    w.assign (segLen, 0.0f);
-                    OnePole antiAlias, tone;
-                    antiAlias.setFreq (sr, std::min (16000.0, sr / (2.2 * hold)));
-                    tone.setFreq (sr, 1800.0 + 11000.0 * p2);
-                    float held = 0.0f;
-                    unsigned rng = 22222u + (unsigned) c * 7919u;
-                    for (std::size_t i = 0; i < segLen; ++i)
-                    {
-                        const float filteredIn = antiAlias.process (seg[(std::size_t) c][i]);
-                        if ((long) i % hold == 0)
-                        {
-                            // Dither triangular minusculo: cuantizacion musical.
-                            rng = rng * 1664525u + 1013904223u;
-                            const float dither = ((float) (rng >> 9) / 8388608.0f - 1.0f)
-                                                 / (float) levels;
-                            held = std::round ((filteredIn + dither) * (float) levels)
-                                   / (float) levels;
-                        }
-                        // Paralelo: un poco de seco mantiene la diccion.
-                        w[i] = (0.78f * tone.process (held)
-                                + 0.22f * filteredIn) * 1.08f;
                     }
                 }
                 replace (wet);
@@ -1352,6 +1195,8 @@ namespace detail
                 }
                 break;
             }
+            default:
+                break; // efectos legacy removidos en V5: no-op seguro
         }
     }
 } // namespace detail
@@ -1363,7 +1208,8 @@ namespace detail
 // es la diferencia exacta contra el dry, ideal para una pista de FX.
 inline StereoBuffer renderRegions (const StereoBuffer& src,
                                    std::vector<Region> regions, double bpm,
-                                   bool fxOnly = false)
+                                   bool fxOnly = false,
+                                   const std::atomic<bool>* cancel = nullptr)
 {
     const std::size_t pad = (std::size_t) std::ceil (
         renderPreRollSeconds (regions, bpm) * src.sampleRate);
@@ -1388,7 +1234,12 @@ inline StereoBuffer renderRegions (const StereoBuffer& src,
     std::sort (regions.begin(), regions.end(),
                [] (const Region& a, const Region& b) { return a.start < b.start; });
     for (const auto& r : regions)
-        detail::applyRegion (out, src, r, bpm, pad);
+    {
+        if (cancel != nullptr && cancel->load (std::memory_order_relaxed))
+            return out; // cancelado: el llamador descarta el resultado
+        if (isKeptEffect (r.effect))
+            detail::applyRegion (out, src, r, bpm, pad);
+    }
 
     // Limitador suave de techo: nada clipea al sumar colas, y por
     // debajo de 0.95 no toca nada (la voz mezclada queda intacta).

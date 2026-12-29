@@ -10,7 +10,7 @@
 #include <thread>
 #include <vector>
 
-// TRAZO V4: swell prolijo, zoom, delta y sonido casi final.
+// TRAZO V5: estable y rapido. 10 efectos, UI nueva, delta sin crujidos.
 // 1) Primera pasada: el DAW reproduce y TRAZO captura la voz con la posicion
 //    exacta del proyecto (samples + PPQ + BPM).
 // 2) El usuario pinta zonas de efecto sobre la onda capturada.
@@ -51,6 +51,14 @@ public:
 
     // ---- Captura y estado (el editor lee, nunca bloquea el audio) ----
     bool getCaptureSnapshot (trazo::StereoBuffer& out) const;
+    // Copia SOLO un rango (para picos incrementales del editor: nunca
+    // copiar la captura entera por frame, esa era la lentitud de V4).
+    bool readCaptureRange (int start, int count, trazo::StereoBuffer& out) const;
+    int getCapturedSamples() const { return capturedSamples.load(); }
+    int getCaptureGeneration() const { return captureGeneration.load(); }
+    // Clip renderizado publicado (para exportar sin re-renderizar en UI).
+    struct ExportClip { trazo::StereoBuffer audio; trazo::StereoBuffer delta; };
+    std::shared_ptr<const ExportClip> getExportClip() const;
     double getCaptureDurationSeconds() const;
     double getDetectedBpm() const { return detectedBpm.load(); }
     double getCaptureBpm() const { return captureBpm.load(); }
@@ -148,6 +156,20 @@ private:
     std::atomic<float> outputLevel { 0.0f };
     std::atomic<float> deltaLevel { 0.0f };
     std::shared_ptr<const RenderedClip> audioClipCache;
+    // Crossfade al publicar un render nuevo mientras suena (V4 cambiaba
+    // el buffer de golpe: eso eran los crujidos del DELTA al repintar).
+    std::shared_ptr<const RenderedClip> previousClip;
+    int clipFadePos = 0;
+    int clipFadeTotal = 512;
+    float monitorGainStep = 1.0f / 441.0f; // rampa de monitor ~10 ms
+    // Clips retirados: se liberan en el hilo de render, nunca en audio
+    // (liberar vectores de MB en processBlock = dropouts/crujidos).
+    std::shared_ptr<const RenderedClip> retirePending;
+    mutable std::mutex retireMutex;
+    std::vector<std::shared_ptr<const RenderedClip>> retireQueue;
+    void retireClip (std::shared_ptr<const RenderedClip> clip);
+    std::atomic<bool> captureLoading { false };
+    std::atomic<int> audioInCapture { 0 };
     double currentSampleRate = 44100.0;
 
     // Render publicado: el hilo de fondo escribe, el de audio lee con
@@ -166,7 +188,7 @@ private:
 
     mutable std::mutex regionsMutex;
     std::vector<trazo::Region> regions;
-    std::array<trazo::EffectSettings, trazo::kNumEffects> effectSettings;
+    std::array<trazo::EffectSettings, trazo::kEffectSlots> effectSettings;
 
     JUCE_DECLARE_NON_COPYABLE_WITH_LEAK_DETECTOR (TrazoProcessor)
 };
