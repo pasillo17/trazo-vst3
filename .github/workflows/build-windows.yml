@@ -1,4 +1,4 @@
-name: Compilar TRAZO VST3 (Windows)
+name: Compilar FACON VST3 (Windows)
 
 on:
   workflow_dispatch:
@@ -15,7 +15,7 @@ jobs:
         run: cmake -B build -A x64
 
       - name: Compilar Release
-        run: cmake --build build --config Release --target TRAZO_VST3
+        run: cmake --build build --config Release --target FACON_VST3
 
       - name: Probar el motor DSP
         run: |
@@ -25,5 +25,5 @@ jobs:
       - name: Subir el VST3 compilado
         uses: actions/upload-artifact@v4
         with:
-          name: TRAZO-VST3-Windows
-          path: build/TRAZO_artefacts/Release/VST3/TRAZO.vst3
+          name: FACON-VST3-Windows
+          path: build/FACON_artefacts/Release/VST3/FACON.vst3
