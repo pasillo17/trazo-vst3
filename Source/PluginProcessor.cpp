@@ -18,24 +18,74 @@ TrazoProcessor::~TrazoProcessor()
     stopWorker.store (true);
     if (renderThread.joinable())
         renderThread.join();
+    if (stateLoadThread.joinable())
+        stateLoadThread.join();
+}
+
+void TrazoProcessor::markDirty (juce::int64 start, juce::int64 end)
+{
+    auto cur = dirtyStart.load();
+    while ((cur < 0 || start < cur)
+           && ! dirtyStart.compare_exchange_weak (cur, start)) {}
+    cur = dirtyEnd.load();
+    while (end > cur
+           && ! dirtyEnd.compare_exchange_weak (cur, end)) {}
+}
+
+bool TrazoProcessor::consumeDirtyRange (double& startSec, double& endSec)
+{
+    const auto start = dirtyStart.exchange (-1);
+    const auto end = dirtyEnd.exchange (-1);
+    if (start < 0 || end <= start || currentSampleRate <= 0.0)
+        return false;
+    startSec = (double) start / currentSampleRate;
+    endSec = (double) end / currentSampleRate;
+    return true;
+}
+
+void TrazoProcessor::endCaptureSegment()
+{
+    if (memory.segmentActive())
+    {
+        memory.endSegment ((int) (currentSampleRate * 0.005));
+        captureWriting.store (false);
+        coverageVersion.fetch_add (1);
+        requestRender();
+    }
+}
+
+void TrazoProcessor::setCaptureArmed (bool armed)
+{
+    captureArmed.store (armed);
+    if (! armed && ! transportPlaying.load())
+        endCaptureSegment();
+    // Si esta sonando, el hilo de audio cierra el segmento al
+    // ver el desarme en el proximo bloque.
 }
 
 void TrazoProcessor::prepareToPlay (double sampleRate, int)
 {
-    currentSampleRate = sampleRate > 0.0 ? sampleRate : 44100.0;
-    monitorGainStep = 1.0f / std::max (64.0f, (float) (currentSampleRate * 0.010));
-    clipFadeTotal = (int) std::max (128.0, currentSampleRate * 0.012);
-    captureGeneration.fetch_add (1);
+    const double newRate = sampleRate > 0.0 ? sampleRate : 44100.0;
+    monitorGainStep = 1.0f / std::max (64.0f, (float) (newRate * 0.010));
+    clipFadeTotal = (int) std::max (128.0, newRate * 0.012);
     {
+        // La memoria NO se borra al preparar (Melodyne): solo se
+        // crea si no existe o se resamplea si cambio el sample rate.
         const std::lock_guard<std::mutex> lock (captureBufferMutex);
-        const int wanted = (int) (currentSampleRate * maxCaptureSeconds);
-        if (capture.getNumChannels() != 2 || capture.getNumSamples() != wanted)
-            capture.setSize (2, wanted);
-        capture.clear();
+        const auto wanted = (juce::int64) (newRate * maxCaptureSeconds);
+        if (! memory.ready())
+            memory.init (wanted, newRate);
+        else
+            memory.resample (newRate, wanted);
+        capturedSamples.store ((int) memory.extent());
+        captureStartSample.store (memory.originSample());
+        captureStartPpq.store (memory.originPpq());
+        if (memory.bpm() > 0.0)
+            captureBpm.store (memory.bpm());
     }
-    capturedSamples.store (0);
-    captureStartSample.store (-1);
-    captureArmed.store (true);
+    currentSampleRate = newRate;
+    captureGeneration.fetch_add (1);
+    coverageVersion.fetch_add (1);
     expectedNextPosition = -1;
     wasPlaying = false;
     wetGain = 0.0f;
@@ -45,7 +95,11 @@ void TrazoProcessor::prepareToPlay (double sampleRate, int)
     previousClip.reset();
     retirePending.reset();
     clipFadePos = clipFadeTotal;
+    stopPreview();
+    previewGain = 0.0f;
     publishClip (nullptr);
+    if (memory.hasAudio())
+        requestRender();
 }
 
 bool TrazoProcessor::isBusesLayoutSupported (const BusesLayout& layouts) const
@@ -54,6 +108,136 @@ bool TrazoProcessor::isBusesLayoutSupported (const BusesLayout& layouts) const
     const auto& out = layouts.getMainOutputChannelSet();
     return (in == juce::AudioChannelSet::mono() || in == juce::AudioChannelSet::stereo())
            && out == juce::AudioChannelSet::stereo();
+}
+
+
+void TrazoProcessor::startPreview (double offsetSeconds, bool loopBlock,
+                                   double loopStartSeconds,
+                                   double loopEndSeconds)
+{
+    if (transportPlaying.load() || capturedSamples.load() <= 0)
+        return; // con el DAW sonando manda el DAW, nunca sumarse
+    previewLoopEnabled.store (loopBlock && loopEndSeconds > loopStartSeconds);
+    previewLoopStart.store (loopStartSeconds);
+    previewLoopEnd.store (loopEndSeconds);
+    previewRequestOffset.store (std::max (0.0, offsetSeconds));
+    previewRequestGeneration.fetch_add (1);
+    previewPlaying.store (true);
+}
+
+void TrazoProcessor::stopPreview()
+{
+    previewPlaying.store (false);
+}
+
+void TrazoProcessor::adoptPublishedClip()
+{
+    if (auto lock = std::unique_lock<std::mutex> (publishMutex,
+                                                  std::try_to_lock);
+        lock.owns_lock())
+    {
+        if (publishedClip != audioClipCache)
+        {
+            retireClip (std::move (previousClip));
+            previousClip = std::move (audioClipCache);
+            audioClipCache = publishedClip;
+            clipFadePos = 0;
+        }
+    }
+    if (retirePending != nullptr)
+        retireClip (std::move (retirePending));
+}
+
+// Preview interno con el transporte parado. Reemplaza la entrada
+// (nunca se suma a un monitoreo en vivo) con rampa de 8 ms al
+// arrancar/parar y crossfade corto al repetir el bloque en loop.
+void TrazoProcessor::renderPreview (juce::AudioBuffer<float>& buffer,
+                                    int numOut)
+{
+    adoptPublishedClip();
+    const int numSamples = buffer.getNumSamples();
+    const double sr = std::max (1.0, currentSampleRate);
+    const int generation = previewRequestGeneration.load();
+    if (generation != previewSeenGeneration)
+    {
+        previewSeenGeneration = generation;
+        previewPosSamples = previewRequestOffset.load() * sr;
+    }
+    const auto& clip = audioClipCache;
+    const juce::int64 pad = (clip != nullptr && clip->startSample >= 0
+                             && captureStartSample.load() >= 0)
+        ? captureStartSample.load() - clip->startSample : 0;
+    const double endPos = clip != nullptr
+        ? (double) ((juce::int64) clip->audio.length() - pad)
+        : (double) capturedSamples.load();
+    const auto monitor = getMonitorMode();
+    auto readSource = [&] (int c, double pos) -> float
+    {
+        const juce::int64 idx = (juce::int64) std::llround (pos);
+        if (clip != nullptr)
+        {
+            const juce::int64 clipIdx = idx + pad;
+            if (clipIdx < 0 || clipIdx >= (juce::int64) clip->audio.length())
+                return 0.0f;
+            const float wet = clip->audio.ch[(std::size_t) c][(std::size_t) clipIdx];
+            const float delta = clip->delta.ch[(std::size_t) c][(std::size_t) clipIdx];
+            return monitor == MonitorMode::Delta ? delta
+                 : monitor == MonitorMode::Original ? wet - delta : wet;
+        }
+        if (monitor == MonitorMode::Delta || idx < 0
+            || idx >= capturedSamples.load())
+            return 0.0f;
+        return memory.sample (c, idx);
+    };
+    const bool loop = previewLoopEnabled.load();
+    const double loopStart = previewLoopStart.load() * sr;
+    const double loopEnd = previewLoopEnd.load() * sr;
+    const double loopFade = std::min (256.0, std::max (0.0, (loopEnd - loopStart) * 0.25));
+    const float gainStep = 1.0f / std::max (64.0f, (float) (sr * 0.008));
+    float deltaPeak = 0.0f;
+    for (int i = 0; i < numSamples; ++i)
+    {
+        if (loop && loopEnd > loopStart && previewPosSamples >= loopEnd)
+            previewPosSamples = loopStart + (previewPosSamples - loopEnd);
+        if (! loop && previewPosSamples >= endPos)
+            previewPlaying.store (false);
+        const float target = previewPlaying.load() ? 1.0f : 0.0f;
+        previewGain = previewGain < target
+            ? std::min (target, previewGain + gainStep)
+            : std::max (target, previewGain - gainStep);
+        for (int c = 0; c < numOut; ++c)
+        {
+            const int srcChannel = std::min (c, 1);
+            float src = readSource (srcChannel, previewPosSamples);
+            if (loop && loopFade > 0.0
+                && previewPosSamples >= loopEnd - loopFade
+                && previewPosSamples < loopEnd)
+            {
+                const double w = (previewPosSamples - (loopEnd - loopFade))
+                                 / loopFade;
+                const float wrapped = readSource (
+                    srcChannel, loopStart + (previewPosSamples
+                                             - (loopEnd - loopFade)));
+                src = (float) (src * (1.0 - w) + wrapped * w);
+            }
+            if (monitor == MonitorMode::Delta)
+                deltaPeak = std::max (deltaPeak, std::abs (src * previewGain));
+            auto* out = buffer.getWritePointer (c);
+            out[i] = out[i] * (1.0f - previewGain) + src * previewGain;
+        }
+        if (previewPlaying.load())
+            previewPosSamples += 1.0;
+        if (clipFadePos < clipFadeTotal)
+            ++clipFadePos;
+    }
+    previewOffsetSeconds.store (previewPosSamples / sr);
+    wetActive.store (previewGain > 0.5f
+                     && monitor != MonitorMode::Original);
+    float outPeak = 0.0f;
+    for (int c = 0; c < numOut; ++c)
+        outPeak = std::max (outPeak, buffer.getMagnitude (c, 0, numSamples));
+    outputLevel.store (std::max (outPeak, outputLevel.load() * 0.90f));
+    deltaLevel.store (std::max (deltaPeak, deltaLevel.load() * 0.90f));
 }
 
 void TrazoProcessor::processBlock (juce::AudioBuffer<float>& buffer, juce::MidiBuffer&)
@@ -84,15 +268,13 @@ void TrazoProcessor::processBlock (juce::AudioBuffer<float>& buffer, juce::MidiB
         positionInSamples = (juce::int64) std::llround (ppq * 60.0 / bpm * currentSampleRate);
 
     transportPlaying.store (isPlaying);
+    if (isPlaying && previewPlaying.load())
+        previewPlaying.store (false); // el DAW manda: nunca sumarse
     currentPositionSample.store (positionInSamples);
     currentPpq.store (ppq);
 
     if (clearRequested.exchange (false))
-    {
-        capturedSamples.store (0);
-        captureStartSample.store (-1);
         expectedNextPosition = -1;
-    }
 
     // Entrada mono a salida estereo: duplicar para que el dry suene centrado.
     if (numIn == 1 && numOut > 1)
@@ -106,14 +288,18 @@ void TrazoProcessor::processBlock (juce::AudioBuffer<float>& buffer, juce::MidiB
 
     if (! isPlaying || numIn == 0)
     {
-        // Fin de la pasada de captura: bloquearla y renderizar si hay zonas.
-        if (wasPlaying && captureArmed.load() && capturedSamples.load() > 0)
-        {
-            captureArmed.store (false);
-            requestRender();
-        }
+        // Fin de la pasada: cerrar el segmento (punch-out con
+        // crossfade) y renderizar. La memoria queda armada y lo
+        // grabado no se olvida: la proxima pasada sigue sumando.
+        if (wasPlaying)
+            endCaptureSegment();
         wasPlaying = false;
         expectedNextPosition = -1;
+        if (previewPlaying.load() || previewGain > 0.0f)
+        {
+            renderPreview (buffer, numOut);
+            return;
+        }
         wetGain = 0.0f;
         deltaGain = 0.0f;
         wetActive.store (false);
@@ -143,90 +329,80 @@ void TrazoProcessor::processBlock (juce::AudioBuffer<float>& buffer, juce::MidiB
     }
     wasPlaying = true;
 
-    if (captureArmed.load() && ! captureLoading.load())
+    // ---- Memoria de timeline: grabar sin olvidar (V9) ----
+    // Con CAPTURAR armado se escribe el dry de entrada en su
+    // posicion exacta de la cancion, encima de lo que ya hubiera
+    // (punch-in) y sin tocar el resto. Despues se sigue a la
+    // reproduccion en el lugar: se escucha el render mientras la
+    // memoria se actualiza por debajo. Nunca realimenta porque se
+    // captura la entrada, no la salida.
+    if (captureArmed.load() && positionInSamples >= 0)
     {
         audioInCapture.fetch_add (1);
         struct CaptureGuard { TrazoProcessor* p; ~CaptureGuard() { p->audioInCapture.fetch_sub (1); } } guard { this };
-        // ---- Pasada de captura: suena el original, se guarda el dry ----
-        wetGain = 0.0f;
-        deltaGain = 0.0f;
-        wetActive.store (false);
-
-        // Salto de posicion (loop, click en la regla, play desde otro compas):
-        // la captura arranca de nuevo desde ahi.
-        if (positionInSamples >= 0 && expectedNextPosition >= 0
-            && std::abs (positionInSamples - expectedNextPosition) > numSamples * 2)
+        if (! captureLoading.load())
         {
-            capturedSamples.store (0);
-            captureGeneration.fetch_add (1);
-        }
-        if (capturedSamples.load() == 0)
-        {
-            captureStartSample.store (positionInSamples);
-            if (ppq >= 0.0) captureStartPpq.store (ppq);
-            if (bpm > 0.0)  captureBpm.store (bpm);
-        }
-        expectedNextPosition = positionInSamples >= 0 ? positionInSamples + numSamples : -1;
-
-        const int writePos = capturedSamples.load();
-        const int room = std::max (0, capture.getNumSamples() - std::max (0, writePos));
-        const int toCopy = std::min (numSamples, room);
-        if (toCopy <= 0)
-        {
-            // Captura llena (5 minutos): bloquear y renderizar lo que hay.
-            captureArmed.store (false);
-            requestRender();
-            return;
-        }
-        for (int c = 0; c < 2; ++c)
-        {
-            const int srcChannel = std::min (c, numIn - 1);
-            capture.copyFrom (c, writePos, buffer, srcChannel, 0, toCopy);
-        }
-        capturedSamples.store (writePos + toCopy);
-        if (monitor == MonitorMode::Delta)
-        {
-            float g = dryGain;
-            const float step = monitorGainStep;
-            for (int i = 0; i < numSamples; ++i)
+            // Salto/loop: cerrar el segmento anterior y pedir
+            // render, asi la seccion recien grabada suena con
+            // efecto en la siguiente vuelta del loop.
+            if (memory.segmentActive() && expectedNextPosition >= 0
+                && std::abs (positionInSamples - expectedNextPosition)
+                       > numSamples * 2)
+                endCaptureSegment();
+            if (! memory.hasAudio() && memory.originSample() < 0)
             {
-                g = std::max (0.0f, g - step);
-                for (int c = 0; c < numOut; ++c)
-                    buffer.getWritePointer (c)[i] *= g;
+                memory.setOrigin (positionInSamples, ppq, bpm);
+                captureStartSample.store (positionInSamples);
+                if (ppq >= 0.0) captureStartPpq.store (ppq);
+                if (bpm > 0.0)  captureBpm.store (bpm);
             }
-            dryGain = g;
+            const float* srcL = buffer.getReadPointer (0);
+            const float* srcR = numOut > 1 ? buffer.getReadPointer (1) : srcL;
+            const int fade = (int) (currentSampleRate * 0.005);
+            const int written = memory.write (positionInSamples, srcL, srcR,
+                                              numSamples, fade);
+            if (written < 0)
+            {
+                // Antes del origen: pedir rebase al hilo de fondo
+                // (corre el lienzo y las zonas) y no escribir este
+                // bloque. El audio sigue sonando original/render.
+                endCaptureSegment();
+                const auto need = (juce::int64) -written;
+                const auto headroom = std::min<juce::int64> (
+                    (juce::int64) (currentSampleRate * 30.0),
+                    std::max<juce::int64> (0, memory.capacity()
+                        - memory.extent() - need));
+                rebaseRequest.store (need + headroom);
+            }
+            else if (written == 0)
+            {
+                memoryFull.store (true); // lienzo lleno: aviso en UI
+                endCaptureSegment();
+            }
+            else
+            {
+                captureWriting.store (true);
+                memoryFull.store (false);
+                capturedSamples.store ((int) memory.extent());
+                const auto rel = positionInSamples - memory.originSample();
+                markDirty (rel, rel + written);
+                if (written < numSamples)
+                    memoryFull.store (true);
+            }
         }
-        else
-        {
-            dryGain = 1.0f;
-        }
-        float outPeak = 0.0f;
-        for (int c = 0; c < numOut; ++c)
-            outPeak = std::max (outPeak, buffer.getMagnitude (c, 0, numSamples));
-        outputLevel.store (std::max (outPeak, outputLevel.load() * 0.90f));
-        deltaLevel.store (deltaLevel.load() * 0.90f);
-        return;
+    }
+    else if (memory.segmentActive())
+    {
+        endCaptureSegment(); // desarme en caliente
     }
 
     // ---- Reproduccion en el lugar + monitor MIX/DELTA/ORIGINAL ----
     expectedNextPosition = positionInSamples >= 0 ? positionInSamples + numSamples : -1;
 
-    if (auto lock = std::unique_lock<std::mutex> (publishMutex, std::try_to_lock);
-        lock.owns_lock())
-    {
-        if (publishedClip != audioClipCache)
-        {
-            // Swap con crossfade: el clip anterior sigue sonando ~12 ms
-            // mezclado con el nuevo. Sin esto, repintar con DELTA abierto
-            // producia un escalon audible (crujido) en cada re-render.
-            retireClip (std::move (previousClip));
-            previousClip = std::move (audioClipCache);
-            audioClipCache = publishedClip;
-            clipFadePos = 0;
-        }
-    }
-    if (retirePending != nullptr)
-        retireClip (std::move (retirePending));
+    // Swap con crossfade ~12 ms (ver adoptPublishedClip): sin esto,
+    // repintar con DELTA abierto producia un escalon audible.
+    adoptPublishedClip();
+    previewGain = 0.0f; // el DAW arranco: preview fuera, sin sumarse
     const auto& clip = audioClipCache;
     const juce::int64 clipLength = clip != nullptr
                                        ? (juce::int64) clip->audio.length() : 0;
@@ -338,6 +514,57 @@ void TrazoProcessor::renderWorkerLoop()
                 dead.swap (retireQueue);
             }
         }
+        // Rebase: capturar antes del origen corre el lienzo y las
+        // zonas la misma cantidad (las coordenadas del editor se
+        // resincronizan por regionsVersion).
+        if (const auto shift = rebaseRequest.exchange (0); shift > 0)
+        {
+            captureLoading.store (true);
+            for (int i = 0; i < 200 && audioInCapture.load() > 0; ++i)
+                std::this_thread::sleep_for (std::chrono::milliseconds (1));
+            std::int64_t done = 0;
+            {
+                const std::lock_guard<std::mutex> lock (captureBufferMutex);
+                done = memory.shiftRight (shift);
+                if (done > 0)
+                {
+                    capturedSamples.store ((int) memory.extent());
+                    captureStartSample.store (memory.originSample());
+                    const double bpmNow = captureBpm.load() > 0.0
+                        ? captureBpm.load() : detectedBpm.load();
+                    if (bpmNow > 0.0 && currentSampleRate > 0.0)
+                        captureStartPpq.store (captureStartPpq.load()
+                            - (double) done / currentSampleRate
+                                  * bpmNow / 60.0);
+                    memory.setOriginPpq (captureStartPpq.load());
+                }
+            }
+            if (done > 0)
+            {
+                const double shiftSec = currentSampleRate > 0.0
+                    ? (double) done / currentSampleRate : 0.0;
+                auto shifted = getRegions();
+                for (auto& r : shifted)
+                {
+                    r.start += shiftSec;
+                    r.end += shiftSec;
+                }
+                {
+                    const std::lock_guard<std::mutex> lock (regionsMutex);
+                    regions = std::move (shifted);
+                }
+                regionsVersion.fetch_add (1);
+                captureGeneration.fetch_add (1);
+                coverageVersion.fetch_add (1);
+                markDirty (0, memory.extent());
+                requestRender();
+            }
+            else
+            {
+                memoryFull.store (true);
+            }
+            captureLoading.store (false);
+        }
         if (! renderDirty.load())
             continue;
 
@@ -348,8 +575,9 @@ void TrazoProcessor::renderWorkerLoop()
         if (now - lastRenderRequestMs.load() < 180)
             continue;
 
-        // No renderizar en el medio de la pasada de captura.
-        if (captureArmed.load() && transportPlaying.load())
+        // No renderizar en el medio de un segmento de captura: el
+        // render se pide solo al cerrar el segmento (stop/salto).
+        if (captureWriting.load() && transportPlaying.load())
             continue;
 
         renderDirty.store (false);
@@ -362,35 +590,28 @@ void TrazoProcessor::renderWorkerLoop()
             continue;
         }
 
-        const int n = capturedSamples.load();
         const int generation = captureGeneration.load();
+        const int coverage = coverageVersion.load();
         const int version = regionsVersion.load();
-        if (n <= 0 || capture.getNumSamples() == 0)
+        if (! memory.hasAudio())
         {
-            // Zonas cargadas del proyecto pero todavia sin captura:
-            // el render se pide solo al terminar la primera pasada.
+            // Zonas cargadas del proyecto pero todavia sin memoria:
+            // el render se pide solo al grabar la primera seccion.
             renderPending.store (false);
             continue;
         }
 
         trazo::StereoBuffer snapshot;
-        snapshot.sampleRate = currentSampleRate;
         {
             const std::lock_guard<std::mutex> lock (captureBufferMutex);
-            if (n > capture.getNumSamples())
-            {
-                renderPending.store (renderDirty.load());
-                continue;
-            }
-            for (int c = 0; c < 2; ++c)
-                snapshot.ch[(std::size_t) c].assign (capture.getReadPointer (c),
-                                                     capture.getReadPointer (c) + n);
+            snapshot = memory.snapshot();
         }
+        snapshot.sampleRate = currentSampleRate;
 
-        // Si la captura o las zonas cambiaron durante la copia, descartar:
-        // ya hay un pedido nuevo en camino (renderDirty) o lo habra.
+        // Si la memoria o las zonas cambiaron durante la copia,
+        // descartar: ya hay un pedido nuevo en camino.
         if (generation != captureGeneration.load()
-            || n != capturedSamples.load()
+            || coverage != coverageVersion.load()
             || version != regionsVersion.load())
         {
             renderPending.store (renderDirty.load());
@@ -400,9 +621,13 @@ void TrazoProcessor::renderWorkerLoop()
         const double bpm = captureBpm.load() > 0.0 ? captureBpm.load()
                                                    : detectedBpm.load();
         auto clip = std::make_shared<RenderedClip>();
-        clip->audio = trazo::renderRegions (snapshot, regionsSnapshot, bpm, false, &stopWorker);
+        clip->audio = trazo::renderRegions (snapshot, regionsSnapshot, bpm,
+                                            false, &stopWorker,
+                                            timeSigNumerator.load());
         const auto padSamples = (juce::int64) std::llround (
-            trazo::renderPreRollSeconds (regionsSnapshot, bpm) * currentSampleRate);
+            trazo::renderPreRollSeconds (regionsSnapshot, bpm,
+                                        timeSigNumerator.load())
+            * currentSampleRate);
         clip->startSample = captureStartSample.load() - padSamples;
         // Inicio del archivo en PPQ: el pre-roll del swell va antes de
         // la captura, asi el WAV arrastrado cae en tiempo si se suelta
@@ -429,6 +654,7 @@ void TrazoProcessor::renderWorkerLoop()
         }
 
         if (generation == captureGeneration.load()
+            && coverage == coverageVersion.load()
             && version == regionsVersion.load())
         {
             publishClip (std::move (clip));
@@ -441,19 +667,57 @@ void TrazoProcessor::renderWorkerLoop()
 
 bool TrazoProcessor::getCaptureSnapshot (trazo::StereoBuffer& out) const
 {
-    const int n = capturedSamples.load();
-    if (n <= 0 || capture.getNumSamples() == 0)
-        return false;
-
-    out.sampleRate = currentSampleRate;
     const std::lock_guard<std::mutex> lock (captureBufferMutex);
-    const int count = std::min (n, capture.getNumSamples());
-    if (count <= 0)
+    if (! memory.hasAudio())
         return false;
-    for (int c = 0; c < 2; ++c)
-        out.ch[(std::size_t) c].assign (capture.getReadPointer (c),
-                                        capture.getReadPointer (c) + count);
-    return true;
+    out = memory.snapshot();
+    out.sampleRate = currentSampleRate;
+    return out.length() > 0;
+}
+
+std::vector<std::pair<double, double>>
+TrazoProcessor::getCoverageIntervals() const
+{
+    std::vector<std::pair<double, double>> out;
+    if (currentSampleRate <= 0.0)
+        return out;
+    const std::lock_guard<std::mutex> lock (captureBufferMutex);
+    for (const auto& iv : memory.intervals())
+        out.push_back ({ (double) iv.start / currentSampleRate,
+                         (double) iv.end / currentSampleRate });
+    return out;
+}
+
+juce::String TrazoProcessor::getMemoryLabel() const
+{
+    const std::lock_guard<std::mutex> lock (captureBufferMutex);
+    const double bpm = captureBpm.load() > 0.0 ? captureBpm.load()
+                                               : detectedBpm.load();
+    return juce::String (trazo::memoryCoverageLabel (
+        memory.intervals(), captureStartPpq.load(), bpm,
+        currentSampleRate, timeSigNumerator.load()));
+}
+
+void TrazoProcessor::forgetMemoryRangeSeconds (double startSec,
+                                               double endSec)
+{
+    stopPreview();
+    captureLoading.store (true);
+    for (int i = 0; i < 200 && audioInCapture.load() > 0; ++i)
+        std::this_thread::sleep_for (std::chrono::milliseconds (1));
+    {
+        const std::lock_guard<std::mutex> lock (captureBufferMutex);
+        memory.forgetRange (
+            (juce::int64) std::llround (startSec * currentSampleRate),
+            (juce::int64) std::llround (endSec * currentSampleRate));
+        capturedSamples.store ((int) memory.extent());
+    }
+    captureLoading.store (false);
+    captureGeneration.fetch_add (1);
+    coverageVersion.fetch_add (1);
+    markDirty (0, (juce::int64) (endSec * currentSampleRate));
+    publishClip (nullptr);
+    requestRender();
 }
 
 double TrazoProcessor::getCaptureDurationSeconds() const
@@ -472,11 +736,24 @@ double TrazoProcessor::getPlayheadOffsetSeconds() const
 
 void TrazoProcessor::clearCapture()
 {
+    // Nueva toma: memoria vacia y captura armada de nuevo. Las
+    // zonas las limpia el editor (con undo).
+    stopPreview();
+    captureLoading.store (true);
+    for (int i = 0; i < 200 && audioInCapture.load() > 0; ++i)
+        std::this_thread::sleep_for (std::chrono::milliseconds (1));
+    {
+        const std::lock_guard<std::mutex> lock (captureBufferMutex);
+        memory.clear();
+        capturedSamples.store (0);
+        captureStartSample.store (-1);
+    }
     captureFromFile.store (false);
-    captureGeneration.fetch_add (1);
-    capturedSamples.store (0);
-    captureStartSample.store (-1);
+    memoryFull.store (false);
     captureArmed.store (true);
+    captureLoading.store (false);
+    captureGeneration.fetch_add (1);
+    coverageVersion.fetch_add (1);
     clearRequested.store (true);
     publishClip (nullptr);
     requestRender();
@@ -485,34 +762,63 @@ void TrazoProcessor::clearCapture()
 void TrazoProcessor::loadCaptureAudio (const trazo::StereoBuffer& audio,
                                        double startPpq)
 {
-    // Bloquear la captura por play y esperar a que el hilo de audio
-    // salga de la rama de captura antes de tocar el buffer (en V4
-    // cargar un archivo reproduciendo era una carrera de datos).
-    captureArmed.store (false);
+    // Cargar audio llena la memoria en su compas de inicio sin
+    // borrar el resto (solo pisa el solape, con crossfade).
+    stopPreview();
     captureLoading.store (true);
     for (int i = 0; i < 200 && audioInCapture.load() > 0; ++i)
         std::this_thread::sleep_for (std::chrono::milliseconds (1));
-    captureGeneration.fetch_add (1);
     const double bpm = detectedBpm.load() > 0.0 ? detectedBpm.load() : 120.0;
+    const auto songPos = (juce::int64) std::llround (
+        startPpq * 60.0 / bpm * currentSampleRate);
     {
         const std::lock_guard<std::mutex> lock (captureBufferMutex);
-        const int capacity = capture.getNumSamples();
-        const int count = std::min (capacity, (int) audio.length());
-        if (count <= 0)
+        if (! memory.ready())
+            memory.init ((juce::int64) (currentSampleRate
+                                        * maxCaptureSeconds),
+                         currentSampleRate);
+        if (memory.originSample() < 0)
         {
-            captureLoading.store (false);
-            return;
+            memory.setOrigin (songPos, startPpq, bpm);
+            captureStartSample.store (songPos);
+            captureStartPpq.store (startPpq);
+            captureBpm.store (bpm);
         }
-        for (int c = 0; c < 2; ++c)
-            capture.copyFrom (c, 0, audio.ch[(std::size_t) c].data(), count);
-        capturedSamples.store (count);
+        else if (songPos < memory.originSample())
+        {
+            const auto shift = memory.originSample() - songPos;
+            if (memory.shiftRight (shift) > 0)
+            {
+                captureStartSample.store (memory.originSample());
+                captureStartPpq.store (captureStartPpq.load()
+                    - (double) shift / currentSampleRate * bpm / 60.0);
+                memory.setOriginPpq (captureStartPpq.load());
+                auto shifted = getRegions();
+                const double shiftSec =
+                    (double) shift / currentSampleRate;
+                for (auto& r : shifted)
+                {
+                    r.start += shiftSec;
+                    r.end += shiftSec;
+                }
+                const std::lock_guard<std::mutex> rlock (regionsMutex);
+                regions = std::move (shifted);
+                regionsVersion.fetch_add (1);
+            }
+        }
+        const int fade = (int) (currentSampleRate * 0.005);
+        memory.write (songPos, audio.ch[0].data(), audio.ch[1].data(),
+                      (int) audio.length(), fade);
+        memory.endSegment (fade);
+        capturedSamples.store ((int) memory.extent());
+        markDirty (songPos - memory.originSample(),
+                   songPos - memory.originSample()
+                       + (juce::int64) audio.length());
     }
-    captureStartPpq.store (startPpq);
-    captureBpm.store (bpm);
-    captureStartSample.store ((juce::int64) std::llround (
-        startPpq * 60.0 / bpm * currentSampleRate));
     captureFromFile.store (true);
     captureLoading.store (false);
+    captureGeneration.fetch_add (1);
+    coverageVersion.fetch_add (1);
     publishClip (nullptr);
     requestRender();
 }
@@ -523,8 +829,13 @@ void TrazoProcessor::setCaptureAlignmentPpq (double startPpq)
                                                : detectedBpm.load();
     captureStartPpq.store (startPpq);
     if (bpm > 0.0 && currentSampleRate > 0.0)
-        captureStartSample.store ((juce::int64) std::llround (
-            startPpq * 60.0 / bpm * currentSampleRate));
+    {
+        const auto sample = (juce::int64) std::llround (
+            startPpq * 60.0 / bpm * currentSampleRate);
+        captureStartSample.store (sample);
+        const std::lock_guard<std::mutex> lock (captureBufferMutex);
+        memory.setOrigin (sample, startPpq, bpm);
+    }
     requestRender();
 }
 
@@ -554,10 +865,8 @@ void TrazoProcessor::setRegions (std::vector<trazo::Region> newRegions)
         regions = std::move (newRegions);
     }
     regionsVersion.fetch_add (1);
-    // Pintar bloquea la captura: lo capturado hasta aca es la frase.
-    // (Para capturar otra, el boton "Capturar de nuevo".)
-    if (! getRegions().empty() && capturedSamples.load() > 0)
-        captureArmed.store (false);
+    // Pintar NO desarma la memoria (V9): se puede seguir grabando
+    // otras secciones sin olvidar lo pintado ni lo capturado.
     requestRender();
 }
 
@@ -566,7 +875,7 @@ void TrazoProcessor::getStateInformation (juce::MemoryBlock& destData)
     // Tag historico del estado guardado: no cambiar, romperia
     // el recall de proyectos de versiones anteriores.
     juce::XmlElement xml ("TRAZO");
-    xml.setAttribute ("version", 5);
+    xml.setAttribute ("version", 9); // V9: + memoria de timeline
     xml.setAttribute ("monitor", (int) getMonitorMode());
     for (auto effect : trazo::kEffects)
     {
@@ -577,6 +886,10 @@ void TrazoProcessor::getStateInformation (juce::MemoryBlock& destData)
         el->setAttribute ("p0", (double) settings.params[0]);
         el->setAttribute ("p1", (double) settings.params[1]);
         el->setAttribute ("p2", (double) settings.params[2]);
+        el->setAttribute ("p3", (double) settings.params[3]);
+        el->setAttribute ("p4", (double) settings.params[4]);
+        el->setAttribute ("p5", (double) settings.params[5]);
+        el->setAttribute ("p6", (double) settings.params[6]);
     }
     for (const auto& r : getRegions())
     {
@@ -588,6 +901,44 @@ void TrazoProcessor::getStateInformation (juce::MemoryBlock& destData)
         el->setAttribute ("p0", (double) r.params[0]);
         el->setAttribute ("p1", (double) r.params[1]);
         el->setAttribute ("p2", (double) r.params[2]);
+        el->setAttribute ("p3", (double) r.params[3]);
+        el->setAttribute ("p4", (double) r.params[4]);
+        el->setAttribute ("p5", (double) r.params[5]);
+        el->setAttribute ("p6", (double) r.params[6]);
+    }
+    // Memoria de timeline (V9): tramos sparse 16-bit -> GZIP ->
+    // base64. Tipico: ~10 MB/min sin comprimir, bastante menos
+    // comprimido en voz. Tope 48 MB comprimidos: si se excede se
+    // guardan igual zonas/ajustes y la UI avisa (nunca crashear
+    // ni perder el proyecto por el audio).
+    {
+        std::vector<std::uint8_t> blob;
+        {
+            const std::lock_guard<std::mutex> lock (captureBufferMutex);
+            if (memory.hasAudio())
+                blob = memory.encode (96u * 1024u * 1024u);
+        }
+        bool stored = false;
+        if (! blob.empty())
+        {
+            juce::MemoryOutputStream compressed;
+            {
+                juce::GZIPCompressorOutputStream gzip (compressed, 6);
+                gzip.write (blob.data(), blob.size());
+                gzip.flush();
+            }
+            if (compressed.getDataSize() <= 48u * 1024u * 1024u)
+            {
+                auto* el = xml.createNewChildElement ("Memory");
+                el->setAttribute ("encoding", "gzip-base64-v1");
+                el->addTextElement (juce::Base64::toBase64 (
+                    compressed.getData(), compressed.getDataSize()));
+                stored = true;
+            }
+        }
+        memoryStateOmitted.store (! stored && memory.hasAudio());
+        if (! stored && memory.hasAudio())
+            xml.setAttribute ("memoryOmitted", 1);
     }
     copyXmlToBinary (xml, destData);
 }
@@ -600,6 +951,7 @@ void TrazoProcessor::setStateInformation (const void* data, int sizeInBytes)
             return;
         setMonitorMode ((MonitorMode) juce::jlimit (
             0, 2, xml->getIntAttribute ("monitor", 0)));
+        const int stateVersion = xml->getIntAttribute ("version", 1);
         std::vector<trazo::Region> loaded;
         for (auto* el : xml->getChildIterator())
         {
@@ -613,11 +965,30 @@ void TrazoProcessor::setStateInformation (const void* data, int sizeInBytes)
                     legacy = trazo::Effect::Octave; // V5: DEMON -> OCTAVA
                 if (! trazo::isKeptEffect (legacy))
                     continue; // GATE/FILTER/PAN/CRUSH salieron en V5
-                trazo::EffectSettings settings;
+                trazo::EffectSettings settings =
+                    trazo::defaultSettings (legacy);
                 settings.mix = (float) el->getDoubleAttribute ("mix", 0.85);
-                settings.params[0] = (float) el->getDoubleAttribute ("p0", 0.5);
-                settings.params[1] = (float) el->getDoubleAttribute ("p1", 0.5);
-                settings.params[2] = (float) el->getDoubleAttribute ("p2", 0.5);
+                if (stateVersion < 8
+                    && (trazo::isEchoEffect (legacy)
+                        || trazo::isSwellEffect (legacy)))
+                {
+                    // V7-: parametros viejos -> equivalentes V8.
+                    const std::array<float, 3> old {
+                        (float) el->getDoubleAttribute ("p0", 0.5),
+                        (float) el->getDoubleAttribute ("p1", 0.5),
+                        (float) el->getDoubleAttribute ("p2", 0.5) };
+                    settings.params = trazo::isEchoEffect (legacy)
+                        ? trazo::migrateLegacyEchoParams (legacy, old)
+                        : trazo::migrateLegacySwellParams (old);
+                }
+                else
+                {
+                    for (int k = 0; k < trazo::kMaxEffectParams; ++k)
+                        settings.params[(std::size_t) k] = (float)
+                            el->getDoubleAttribute (
+                                "p" + juce::String (k),
+                                settings.params[(std::size_t) k]);
+                }
                 setEffectSettings (legacy, settings);
             }
             else if (el->hasTagName ("Region"))
@@ -635,15 +1006,102 @@ void TrazoProcessor::setStateInformation (const void* data, int sizeInBytes)
                 // el resto queda en el default del efecto.
                 const auto defaults = trazo::defaultSettings (r.effect);
                 r.params = defaults.params;
-                r.params[0] = (float) el->getDoubleAttribute (
-                    "p0", el->getDoubleAttribute ("param", defaults.params[0]));
-                r.params[1] = (float) el->getDoubleAttribute ("p1", defaults.params[1]);
-                r.params[2] = (float) el->getDoubleAttribute ("p2", defaults.params[2]);
+                if (stateVersion < 8
+                    && (trazo::isEchoEffect (r.effect)
+                        || trazo::isSwellEffect (r.effect)))
+                {
+                    const std::array<float, 3> old {
+                        (float) el->getDoubleAttribute (
+                            "p0", el->getDoubleAttribute (
+                                "param", defaults.params[0])),
+                        (float) el->getDoubleAttribute ("p1", 0.5),
+                        (float) el->getDoubleAttribute ("p2", 0.5) };
+                    r.params = trazo::isEchoEffect (r.effect)
+                        ? trazo::migrateLegacyEchoParams (r.effect, old)
+                        : trazo::migrateLegacySwellParams (old);
+                }
+                else
+                {
+                    r.params[0] = (float) el->getDoubleAttribute (
+                        "p0", el->getDoubleAttribute ("param", defaults.params[0]));
+                    for (int k = 1; k < trazo::kMaxEffectParams; ++k)
+                        r.params[(std::size_t) k] = (float)
+                            el->getDoubleAttribute (
+                                "p" + juce::String (k),
+                                defaults.params[(std::size_t) k]);
+                }
                 if (r.end > r.start)
                     loaded.push_back (r);
             }
         }
         setRegions (std::move (loaded));
+        // Memoria V9: descomprimir e instalar en hilo de fondo
+        // para no congelar la apertura del proyecto. Estados V8 y
+        // anteriores no traen memoria: zonas quedan y la primera
+        // pasada vuelve a llenarla.
+        if (auto* memEl = xml->getChildByName ("Memory"))
+        {
+            const auto text = memEl->getAllSubText();
+            if (text.isNotEmpty() && text.length() < 80 * 1024 * 1024)
+            {
+                if (stateLoadThread.joinable())
+                    stateLoadThread.join();
+                stateLoadThread = std::thread ([this, text]
+                {
+                    juce::MemoryOutputStream compressed;
+                    if (! juce::Base64::convertFromBase64 (compressed, text))
+                        return;
+                    juce::MemoryInputStream source (
+                        compressed.getData(), compressed.getDataSize(),
+                        false);
+                    juce::GZIPDecompressorInputStream gzip (
+                        &source, false,
+                        juce::GZIPDecompressorInputStream::gzipFormat);
+                    juce::MemoryBlock blob;
+                    gzip.readIntoMemoryBlock (blob, 96 * 1024 * 1024);
+                    if (blob.getSize() == 0)
+                        return;
+                    trazo::TimelineMemory restored;
+                    const double sr = currentSampleRate > 0.0
+                        ? currentSampleRate : 44100.0;
+                    double storedSr = sr;
+                    if (blob.getSize() >= 16)
+                        std::memcpy (&storedSr,
+                                     (const char*) blob.getData() + 8, 8);
+                    if (storedSr < 8000.0 || storedSr > 384000.0)
+                        return;
+                    if (! restored.decode (
+                            (const std::uint8_t*) blob.getData(),
+                            blob.getSize(),
+                            (juce::int64) (storedSr
+                                           * maxCaptureSeconds)))
+                        return;
+                    // Instalar con la escritura pausada; si el
+                    // sample rate del proyecto difiere, resamplear.
+                    captureLoading.store (true);
+                    for (int i = 0; i < 500 && audioInCapture.load() > 0; ++i)
+                        std::this_thread::sleep_for (
+                            std::chrono::milliseconds (1));
+                    {
+                        const std::lock_guard<std::mutex> lock (
+                            captureBufferMutex);
+                        restored.resample (
+                            sr, (juce::int64) (sr * maxCaptureSeconds));
+                        memory = std::move (restored);
+                        capturedSamples.store ((int) memory.extent());
+                        captureStartSample.store (memory.originSample());
+                        captureStartPpq.store (memory.originPpq());
+                        if (memory.bpm() > 0.0)
+                            captureBpm.store (memory.bpm());
+                        markDirty (0, memory.extent());
+                    }
+                    captureLoading.store (false);
+                    captureGeneration.fetch_add (1);
+                    coverageVersion.fetch_add (1);
+                    requestRender();
+                });
+            }
+        }
     }
 }
 
@@ -661,7 +1119,7 @@ void TrazoProcessor::retireClip (std::shared_ptr<const RenderedClip> clip)
         retirePending = std::move (clip); // reintenta el proximo bloque
     }
     // Si ya hay uno pendiente y el mutex esta ocupado, este clip se
-    // libera aca: caso rarísimo y preferible a bloquear el audio.
+    // libera aca: caso rarisimo y preferible a bloquear el audio.
 }
 
 bool TrazoProcessor::readCaptureRange (int start, int count,
@@ -669,17 +1127,10 @@ bool TrazoProcessor::readCaptureRange (int start, int count,
 {
     if (count <= 0 || start < 0)
         return false;
-    out.sampleRate = currentSampleRate;
     const std::lock_guard<std::mutex> lock (captureBufferMutex);
-    const int available = std::min (capturedSamples.load(),
-                                    capture.getNumSamples());
-    if (start >= available)
-        return false;
-    const int n = std::min (count, available - start);
-    for (int c = 0; c < 2; ++c)
-        out.ch[(std::size_t) c].assign (capture.getReadPointer (c) + start,
-                                        capture.getReadPointer (c) + start + n);
-    return n > 0;
+    memory.copyRange (start, count, out);
+    out.sampleRate = currentSampleRate;
+    return out.length() > 0;
 }
 
 std::shared_ptr<const TrazoProcessor::ExportClip>

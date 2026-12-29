@@ -10,15 +10,15 @@
 #include <thread>
 #include <vector>
 
-// FACON V6 (GAUCHO PLUGINS): panel claro con iconos, secciones de 4 compases y
-// arrastrar FX a la playlist. Estabilidad/velocidad de V5 intactas.
-// 1) Primera pasada: el DAW reproduce y FACON captura la voz con la posicion
-//    exacta del proyecto (samples + PPQ + BPM).
-// 2) El usuario pinta zonas de efecto sobre la onda capturada.
-// 3) Un hilo de fondo renderiza el resultado completo (dry + efectos + colas).
-// 4) En las siguientes pasadas, si la posicion del DAW cae dentro del rango
-//    capturado, la salida del plugin ES el render, sincronizado sample a
-//    sample. Fuera de ese rango suena el original intacto.
+// FACON V9 (GAUCHO PLUGINS) - HECHO EN ARGENTINA.
+// Memoria de timeline tipo Melodyne: con CAPTURAR armado, cada tramo
+// que suena queda guardado en su compas exacto y nada se olvida al
+// grabar otra seccion (punch-in actualiza solo el solape, con
+// crossfade). La memoria sobrevive a cerrar/reabrir el proyecto
+// (tramos sparse 16-bit comprimidos dentro del estado).
+// El usuario pinta zonas sobre cualquier seccion capturada; un hilo
+// de fondo renderiza dry + efectos + colas y en cada pasada la
+// salida ES el render sincronizado. Fuera de la memoria, original.
 // Exportar el clip como WAV queda como opcion secundaria en el editor.
 class TrazoProcessor final : public juce::AudioProcessor
 {
@@ -39,7 +39,7 @@ public:
     bool producesMidi() const override { return false; }
     bool isMidiEffect() const override { return false; }
     // Cola maxima de los efectos (reverb/delay) para el bounce del DAW.
-    double getTailLengthSeconds() const override { return 4.0; }
+    double getTailLengthSeconds() const override { return 20.0; } // delay 1 compas + feedback alto
 
     int getNumPrograms() override { return 1; }
     int getCurrentProgram() override { return 0; }
@@ -75,6 +75,22 @@ public:
     int getTimeSignatureNumerator() const { return timeSigNumerator.load(); }
     bool isTransportPlaying() const { return transportPlaying.load(); }
     bool isCaptureArmed() const { return captureArmed.load(); }
+    // Arma/desarma la memoria: armado, sigue grabando donde pase
+    // sin olvidar lo anterior. Desarmar cierra el segmento.
+    void setCaptureArmed (bool armed);
+    // Olvida un rango de la memoria (segundos relativos al origen).
+    void forgetMemoryRangeSeconds (double startSec, double endSec);
+    // Intervalos capturados en segundos relativos al origen.
+    std::vector<std::pair<double, double>> getCoverageIntervals() const;
+    // "9-16 y 33-48" para el estado de la UI (vacio si no hay).
+    juce::String getMemoryLabel() const;
+    int getCoverageVersion() const { return coverageVersion.load(); }
+    int getRegionsVersion() const { return regionsVersion.load(); }
+    bool isMemoryFull() const { return memoryFull.load(); }
+    bool isMemoryStateOmitted() const { return memoryStateOmitted.load(); }
+    // Rango ensuciado desde la ultima lectura del editor (segundos);
+    // devuelve false si no hay nada nuevo. Para picos incrementales.
+    bool consumeDirtyRange (double& startSec, double& endSec);
     bool isWetActive() const { return wetActive.load(); }
     bool isRenderReady() const { return renderReady.load(); }
     bool isRenderPending() const { return renderPending.load(); }
@@ -93,7 +109,7 @@ public:
     double getProjectSampleRate() const { return currentSampleRate; }
     bool isCaptureFromFile() const { return captureFromFile.load(); }
 
-    // ---- Ajustes recordados por efecto (mix + 3 parametros) ----
+    // ---- Ajustes recordados por efecto (mix + parametros; delay usa 7) ----
     trazo::EffectSettings getEffectSettings (trazo::Effect) const;
     void setEffectSettings (trazo::Effect, trazo::EffectSettings);
 
@@ -118,6 +134,22 @@ public:
     float getOutputLevel() const { return outputLevel.load(); }
     float getDeltaLevel() const { return deltaLevel.load(); }
 
+    // ---- Preview interno "Escuchar desde aca" (V8) ----
+    // Un VST3 no puede mover el playhead ni arrancar el transporte
+    // del DAW (la API es de solo lectura). Esto reproduce la
+    // captura/render desde un punto, solo dentro de FACON, con el
+    // monitor MIX/DELTA/ORIGINAL aplicado. Si el DAW arranca, el
+    // preview se detiene y nunca se suma encima.
+    void startPreview (double offsetSeconds, bool loopBlock,
+                       double loopStartSeconds, double loopEndSeconds);
+    void stopPreview();
+    bool isPreviewPlaying() const { return previewPlaying.load(); }
+    // Segundos relativos a la captura; -1 si no suena.
+    double getPreviewOffsetSeconds() const
+    {
+        return previewPlaying.load() ? previewOffsetSeconds.load() : -1.0;
+    }
+
 private:
     struct RenderedClip
     {
@@ -132,11 +164,19 @@ private:
 
     void renderWorkerLoop();
     void publishClip (std::shared_ptr<const RenderedClip> clip);
+    // Adopta el clip publicado con crossfade (try_lock, sin allocs).
+    void adoptPublishedClip();
+    // Preview con el transporte parado: reemplaza la entrada con
+    // rampa de 8 ms, respeta monitor y loop de bloque.
+    void renderPreview (juce::AudioBuffer<float>& buffer, int numOut);
 
-    // Captura: prealocada en prepareToPlay, solo el hilo de audio la escribe
-    // (y solo mientras captureArmed). El render la lee con chequeo de
-    // generacion para descartar copias torn si algo cambio en el medio.
-    juce::AudioBuffer<float> capture;
+    // Memoria de timeline: lienzo prealocado (5 min) indexado por
+    // posicion de la cancion. Solo el hilo de audio escribe (con
+    // CAPTURAR armado, siempre el dry de entrada: nunca realimenta);
+    // rebase/carga/olvido ocurren en fondo con la escritura pausada.
+    trazo::TimelineMemory memory;
+    void markDirty (juce::int64 start, juce::int64 end);
+    void endCaptureSegment();
     // Solo protege la realocacion en prepareToPlay contra las copias del
     // hilo de render y del editor. El hilo de audio nunca lo toma.
     mutable std::mutex captureBufferMutex;
@@ -154,6 +194,14 @@ private:
     std::atomic<bool> captureFromFile { false };
     std::atomic<juce::int64> currentPositionSample { -1 };
     std::atomic<int> captureGeneration { 0 };
+    std::atomic<int> coverageVersion { 0 };
+    std::atomic<bool> memoryFull { false };
+    std::atomic<bool> memoryStateOmitted { false };
+    std::atomic<bool> captureWriting { false };
+    std::atomic<juce::int64> rebaseRequest { 0 };
+    std::atomic<juce::int64> dirtyStart { -1 };
+    std::atomic<juce::int64> dirtyEnd { -1 };
+    std::thread stateLoadThread;
 
     // Solo hilo de audio:
     juce::int64 expectedNextPosition = -1;
@@ -181,6 +229,19 @@ private:
     std::atomic<bool> captureLoading { false };
     std::atomic<int> audioInCapture { 0 };
     double currentSampleRate = 44100.0;
+
+    // Preview interno: pedidos del editor por atomics, posicion solo
+    // del hilo de audio. Sin locks ni allocs en processBlock.
+    std::atomic<bool> previewPlaying { false };
+    std::atomic<double> previewRequestOffset { 0.0 };
+    std::atomic<int> previewRequestGeneration { 0 };
+    std::atomic<bool> previewLoopEnabled { false };
+    std::atomic<double> previewLoopStart { 0.0 };
+    std::atomic<double> previewLoopEnd { 0.0 };
+    std::atomic<double> previewOffsetSeconds { -1.0 };
+    int previewSeenGeneration = 0;      // solo hilo de audio
+    double previewPosSamples = 0.0;     // solo hilo de audio, coords captura
+    float previewGain = 0.0f;           // solo hilo de audio
 
     // Render publicado: el hilo de fondo escribe, el de audio lee con
     // try_lock (nunca bloquea; si falla usa su copia cacheada).

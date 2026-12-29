@@ -1,5 +1,5 @@
 cmake_minimum_required(VERSION 3.22)
-project(FACON VERSION 0.7.0)
+project(FACON VERSION 0.10.0)
 
 set(CMAKE_CXX_STANDARD 17)
 set(CMAKE_CXX_STANDARD_REQUIRED ON)
@@ -12,8 +12,8 @@ FetchContent_Declare(JUCE
     GIT_SHALLOW TRUE)
 FetchContent_MakeAvailable(JUCE)
 
-# GAUCHO PLUGINS - FACON (visible FACON con acento en la UI;
-# binario sin acento para Windows/CMake). Manufacturer/plugin code
+# GAUCHO PLUGINS - FACON, HECHO EN ARGENTINA. Sin acento en
+# ninguna parte (el acento se veia corrupto en Ableton). Manufacturer/plugin code
 # estables desde V1: el UID VST3 sale de esos codigos, no del
 # nombre, asi los proyectos de Ableton siguen abriendo el plugin.
 juce_add_plugin(FACON
@@ -31,7 +31,8 @@ juce_add_plugin(FACON
 
 target_sources(FACON PRIVATE
     Source/PluginProcessor.cpp
-    Source/PluginEditor.cpp)
+    Source/PluginEditor.cpp
+    Source/GauchoLookAndFeel.h)
 
 target_compile_definitions(FACON PUBLIC
     JUCE_WEB_BROWSER=0

@@ -3,16 +3,16 @@
 #include <juce_audio_processors/juce_audio_processors.h>
 #include <juce_audio_formats/juce_audio_formats.h>
 #include "PluginProcessor.h"
+#include "GauchoLookAndFeel.h"
 
 #include <atomic>
 #include <thread>
 
-// Editor V7: rediseño visual desde las referencias de Alejo.
-// Layout FACON/Voxgaucho (header, onda dorada, barra de acciones,
-// 3 paneles), sobriedad El Pampero (grafito calido, cobre, crema)
-// y de El Pampa solo guarda fina, cuero sutil y plata en knobs.
-// Marca GAUCHO PLUGINS. Rendimiento V5/V6 intacto: onda cacheada
-// O(pixels), repaint parcial, cero allocs en paint/audio.
+// Editor V10: piel "Gauchesco Minimalista" del CSS de Alejo
+// (GauchoLookAndFeel.h: tokens exactos, quebracho, ambar, hueso).
+// Solo piel sobre V9: memoria Melodyne, delay, preview, goma
+// derecha y swell intactos. FACON sin acento, HECHO EN ARGENTINA,
+// marca GAUCHO PLUGINS. Onda cacheada O(pixels), repaint parcial.
 class TrazoEditor final : public juce::AudioProcessorEditor,
                           public juce::DragAndDropContainer,
                           public juce::FileDragAndDropTarget,
@@ -32,21 +32,8 @@ public:
     void filesDropped (const juce::StringArray& files, int, int) override;
 
 private:
-    struct TrazoLookAndFeel final : public juce::LookAndFeel_V4
-    {
-        void drawRotarySlider (juce::Graphics&, int x, int y, int width, int height,
-                               float sliderPosProportional, float rotaryStartAngle,
-                               float rotaryEndAngle, juce::Slider&) override;
-        void drawButtonBackground (juce::Graphics&, juce::Button&,
-                                   const juce::Colour& backgroundColour,
-                                   bool highlighted, bool down) override;
-        void drawButtonText (juce::Graphics&, juce::TextButton&,
-                             bool highlighted, bool down) override;
-        juce::Font getTextButtonFont (juce::TextButton&, int buttonHeight) override;
-    };
-
-    // Tarjeta de efecto: icono vectorial propio + nombre + color.
-    // Activa = llena de su color; inactiva = neutra con icono color.
+    // Tarjeta de efecto: icono vectorial propio + nombre.
+    // Activa = ambar llena; inactiva = hueco con icono ambar.
     struct EffectPill final : public juce::Component
     {
         trazo::Effect effect = trazo::Effect::Swell;
@@ -65,6 +52,7 @@ private:
 
         std::function<void (double, double)> onPaintRegion;
         std::function<void (double)> onClickAt;
+        std::function<void (double)> onPreviewAt; // click regla / doble click
         std::function<void ()> onEraseBegin;
         std::function<void (double, double)> onEraseRange;
         std::function<void ()> onEraseEnd;
@@ -81,8 +69,14 @@ private:
         void appendPeaks (const std::vector<float>& more, double durationSec);
         void setTiming (double bpm, double startPpq, int timeSigNumerator);
         void setRegions (const std::vector<trazo::Region>& newRegions, int selectedIndex);
+        // Mapa de cobertura V9: intervalos capturados (segundos).
+        void setCoverage (std::vector<std::pair<double, double>> intervals);
+        // Actualiza picos de un rango (punch-in / captura nueva).
+        void splicePeaks (double startSec, const std::vector<float>& peaks,
+                          double durationSec);
         void setCurrentEffect (trazo::Effect e) { currentEffect = e; }
         void setPlayhead (double offsetSeconds);
+        void setPreviewPlayhead (double offsetSeconds);
         double duration() const { return durationSeconds; }
         void zoomBy (double factor, double centreSeconds);
         void zoomFit();
@@ -124,6 +118,7 @@ private:
         double startPpq = 0.0;
         int timeSigNumerator = 4;
         std::vector<trazo::Region> regions;
+        std::vector<std::pair<double, double>> coverage;
         int selected = -1;
         trazo::Effect currentEffect = trazo::Effect::Swell;
         bool dragging = false;
@@ -134,6 +129,10 @@ private:
         int panStartX = 0;
         double dragStart = 0.0, dragNow = 0.0, lastErasePos = 0.0;
         double playheadSeconds = -1.0;
+        double previewSeconds = -1.0; // playhead crema del preview
+        int rulerDownX = 0;
+        bool rulerMoved = false;
+        bool rulerRightButton = false;
         int currentBlockIndex = -1000000; // bloque de 4 compases del playhead
         juce::Image cache;
         bool cacheDirty = true;
@@ -164,6 +163,7 @@ private:
     void loadKnobsForCurrentEffect();
     void updateKnobLabels();
     void updateStatus();
+    bool swellNeedsAir() const;
     void setTool (WaveformView::Tool);
     void pushUndo();
     void undo();
@@ -176,17 +176,23 @@ private:
     void setMonitorMode (TrazoProcessor::MonitorMode);
     void applyPreset (int presetIndex);
     void updateSnapButton();
+    bool isEchoSelected() const;
+    void applyEchoParam (int paramIndex, float value,
+                         const juce::String& help, bool pushUndoFirst = true);
+    void startPreviewAt (double seconds);
+    void updatePreviewButtons();
+    void updateEchoControls (const trazo::EffectSettings& settings);
     void updateDragButtons();
     void setHelp (const juce::String& text);
     static juce::Colour colourForEffect (trazo::Effect);
 
     TrazoProcessor& processor;
-    TrazoLookAndFeel lookAndFeel;
+    gaucho::CustomLookAndFeel lookAndFeel;
 
     std::array<EffectPill, trazo::kNumEffects> effectPills;
     WaveformView waveform;
-    std::array<juce::Slider, 4> knobs;
-    std::array<juce::Label, 4> knobLabels;
+    std::array<juce::Slider, 6> knobs; // mix + hasta 5 (delay)
+    std::array<juce::Label, 6> knobLabels;
     juce::Label effectTitleLabel, alignLabel, statusLabel, helpLabel;
     juce::TextButton brushButton { "Pincel" };
     juce::TextButton eraserButton { "Goma" };
@@ -210,15 +216,28 @@ private:
     juce::TextButton undoButton { "Deshacer" };
     juce::TextButton redoButton { "Rehacer" };
     juce::TextButton captureButton { "CAPTURAR" };
+    juce::TextButton forgetButton { "Olvidar" };
+    juce::TextButton previewButton { "Escuchar" };
+    juce::TextButton loopButton { "Loop 4 compases" };
     juce::TextButton newTakeButton { "Nueva toma" };
     juce::ComboBox presetBox;
     DragClipButton dragClip, dragFx;
+    // Panel DELAY/THROW V8: pildoras de tiempo/modo/filtro.
+    std::array<juce::TextButton, trazo::kDelayDivisionCount> divisionButtons;
+    std::array<juce::TextButton, 3> modeButtons;
+    std::array<juce::TextButton, 4> filterPresetButtons;
+    // Panel SWELL V8: largo en compases + curva.
+    std::array<juce::TextButton, trazo::kSwellLengthCount> swellLengthButtons;
+    std::array<juce::TextButton, 3> curveButtons;
 
     trazo::Effect currentEffect = trazo::Effect::Swell;
     std::vector<trazo::Region> regions;
     int selectedRegion = -1;
     int peaksBuiltSamples = 0;
     int lastCaptureGeneration = -1;
+    int lastRegionsVersion = -1;
+    int lastCoverageVersion = -1;
+    juce::int64 lastPeakSyncMs = 0;
     bool exportDirty = true;
     bool fileDragOver = false;
     juce::File renderedFile, renderedFxFile;
@@ -231,6 +250,8 @@ private:
     juce::String lastTempoText;
     juce::Image guardaCache; // franja guarda pampas, se rehace al resize
     bool pendingKnobSync = false;
+    bool lastPreviewPlaying = false;
+    double lastPreviewStartSeconds = 0.0;
     juce::int64 lastKnobChangeMs = 0;
 
     std::vector<std::vector<trazo::Region>> undoStack, redoStack;

@@ -1,5 +1,5 @@
 #pragma once
-// FACON V6 (GAUCHO PLUGINS) — motor de efectos offline, calidad de estudio.
+// FACON V9 (GAUCHO PLUGINS) - motor de efectos offline, calidad de estudio.
 // Es el toque final creativo sobre una voz YA mezclada: reverse reverb,
 // delays creativos, detalle tipo Feid. Todo se renderiza offline (sin
 // limite de CPU de tiempo real), con crossfades en los bordes de cada
@@ -11,20 +11,25 @@
 #include <array>
 #include <cmath>
 #include <cstddef>
+#include <cstdint>
 #include <cstdio>
+#include <cstring>
 #include <string>
+#include <utility>
 #include <vector>
 
 namespace trazo
 {
 
 // Marca y nombre del producto: UNICO lugar para cambiarlos.
-// GAUCHO PLUGINS - FACON, elegido por Alejo. Visible con acento en
-// la interfaz (escape UTF-8 para que MSVC no lo rompa); el binario
-// es FACON.vst3 sin acento (CMake/Windows). Si cambia el nombre:
-// tocar aca + PRODUCT_NAME en CMakeLists.txt.
+// GAUCHO PLUGINS - FACON, elegido por Alejo. SIN acento en todas
+// partes: el acento en UTF-8 se veia corrupto en Ableton porque
+// juce::String(const char*) no interpreta UTF-8. Todos los strings
+// visibles de la UI van en ASCII (sin acentos) por la misma razon.
+// Si cambia el nombre: tocar aca + PRODUCT_NAME en CMakeLists.txt.
 inline constexpr const char* kBrandName = "GAUCHO PLUGINS";
-inline constexpr const char* kProductName = "FAC\xC3\x93N"; // FACON con acento
+inline constexpr const char* kProductName = "FACON";
+inline constexpr const char* kMadeIn = "HECHO EN ARGENTINA";
 
 inline constexpr double kPi = 3.14159265358979323846;
 
@@ -84,12 +89,179 @@ inline const char* effectName (Effect e)
     return "?";
 }
 
-// Ajuste recordado de un efecto: mix + 3 parametros (0..1).
+// Ajuste recordado de un efecto: mix + parametros normalizados 0..1.
+// V8 amplia el snapshot a 7 parametros para el DELAY/THROW completo;
+// el resto de efectos sigue usando los 3 primeros como siempre.
+inline constexpr int kMaxEffectParams = 7;
 struct EffectSettings
 {
     float mix = 0.85f;
-    std::array<float, 3> params { 0.5f, 0.5f, 0.5f };
+    std::array<float, kMaxEffectParams> params {
+        0.5f, 0.5f, 0.5f, 0.5f, 0.5f, 0.5f, 0.5f };
 };
+
+// ---- DELAY / THROW V8: tiempo, filtro, modo, ducking y ancho ----
+// Layout de parametros (snapshot por zona y ajuste recordado):
+//   0 division musical   1 feedback 0..90%   2 modo
+//   3 low-cut            4 high-cut           5 ducking   6 ancho
+inline float clampParam01 (float v)
+{
+    return std::max (0.0f, std::min (1.0f, v));
+}
+inline constexpr int kDelayDivisionCount = 12;
+inline int delayDivisionIndex (float p)
+{
+    return std::min (kDelayDivisionCount - 1,
+                     (int) (clampParam01 (p) * (float) kDelayDivisionCount));
+}
+inline float delayDivisionParam (int index)
+{
+    index = std::max (0, std::min (kDelayDivisionCount - 1, index));
+    return ((float) index + 0.5f) / (float) kDelayDivisionCount;
+}
+inline const char* delayDivisionName (int index)
+{
+    static const char* names[kDelayDivisionCount] = {
+        "1/32", "1/16", "1/16.", "1/8T", "1/8", "3/16",
+        "1/4T", "1/4", "3/8", "1/2", "1/2.", "1 compas"
+    };
+    return names[std::max (0, std::min (kDelayDivisionCount - 1, index))];
+}
+inline double delayDivisionBeats (int index, int beatsPerBar = 4)
+{
+    static const double beats[kDelayDivisionCount - 1] = {
+        0.125, 0.25, 0.375, 1.0 / 3.0, 0.5, 0.75,
+        2.0 / 3.0, 1.0, 1.5, 2.0, 3.0
+    };
+    index = std::max (0, std::min (kDelayDivisionCount - 1, index));
+    return index == kDelayDivisionCount - 1
+               ? (double) std::max (1, beatsPerBar)
+               : beats[index];
+}
+inline float delayFeedback (float p) { return clampParam01 (p) * 0.90f; }
+inline int delayModeIndex (float p)
+{
+    return p < 0.34f ? 0 : (p < 0.67f ? 1 : 2); // Mono, Estereo, Ping-pong
+}
+inline float delayModeParam (int index)
+{
+    return index <= 0 ? 0.0f : (index == 1 ? 0.5f : 1.0f);
+}
+inline const char* delayModeName (int index)
+{
+    static const char* names[3] = { "Mono", "Estereo", "Ping-pong" };
+    return names[std::max (0, std::min (2, index))];
+}
+// Filtro logaritmico, como se escucha: low-cut 20 Hz..1 kHz y
+// high-cut 1..18 kHz. El knob recorre octavas, no Hz lineales.
+inline double delayLowCutHz (float p)
+{
+    return 20.0 * std::pow (50.0, (double) clampParam01 (p));
+}
+inline double delayHighCutHz (float p)
+{
+    return 1000.0 * std::pow (18.0, (double) clampParam01 (p));
+}
+inline float delayLowCutParam (double hz)
+{
+    return clampParam01 ((float) (std::log (std::max (20.0, std::min (1000.0, hz)) / 20.0)
+                                   / std::log (50.0)));
+}
+inline float delayHighCutParam (double hz)
+{
+    return clampParam01 ((float) (std::log (std::max (1000.0, std::min (18000.0, hz)) / 1000.0)
+                                   / std::log (18.0)));
+}
+inline bool isEchoEffect (Effect e)
+{
+    return e == Effect::Delay || e == Effect::Throw;
+}
+// Migracion V7 -> V8: las zonas viejas guardaban division de 4
+// opciones, feedback con otra escala y tono/ping-pong en p2. Se
+// convierten a valores equivalentes del motor nuevo (mismo tiempo,
+// mismo feedback real, filtro fijo viejo 300 Hz / 1.4-5 kHz y el
+// ducking fijo que tenia cada efecto).
+inline std::array<float, kMaxEffectParams> migrateLegacyEchoParams (
+    Effect e, const std::array<float, 3>& old)
+{
+    static const int legacyDivision[4] = { 5, 4, 7, 8 }; // 3/16,1/8,1/4,3/8
+    const int oldDiv = std::min (3, (int) (clampParam01 (old[0]) * 4.0f));
+    const float oldFeedback = e == Effect::Throw
+        ? 0.30f + 0.52f * clampParam01 (old[1])
+        : 0.18f + 0.58f * clampParam01 (old[1]);
+    const float oldTone = e == Effect::Throw ? clampParam01 (old[2]) : 0.55f;
+    std::array<float, kMaxEffectParams> params {};
+    params[0] = delayDivisionParam (legacyDivision[oldDiv]);
+    params[1] = clampParam01 (oldFeedback / 0.90f);
+    params[2] = delayModeParam (e == Effect::Throw || old[2] > 0.34f ? 2 : 1);
+    params[3] = delayLowCutParam (300.0);
+    params[4] = delayHighCutParam (1400.0 + 3600.0 * oldTone);
+    params[5] = e == Effect::Throw ? 0.75f : 0.55f;
+    params[6] = 0.85f;
+    return params;
+}
+
+// ---- SWELL V8: largo en compases, volumen propio, curva ----
+// params: 0 largo (pildoras) 1 brillo 2 gap 3 volumen 4 curva.
+inline constexpr int kSwellLengthCount = 6;
+inline int swellLengthIndex (float p)
+{
+    return std::min (kSwellLengthCount - 1,
+                     (int) (clampParam01 (p) * (float) kSwellLengthCount));
+}
+inline float swellLengthParam (int index)
+{
+    index = std::max (0, std::min (kSwellLengthCount - 1, index));
+    return ((float) index + 0.5f) / (float) kSwellLengthCount;
+}
+inline const char* swellLengthName (int index)
+{
+    static const char* names[kSwellLengthCount] = {
+        "1/4", "1/2", "3/4", "1", "1 1/2", "2"
+    };
+    return names[std::max (0, std::min (kSwellLengthCount - 1, index))];
+}
+inline double swellLengthBars (int index)
+{
+    static const double bars[kSwellLengthCount] = {
+        0.25, 0.5, 0.75, 1.0, 1.5, 2.0
+    };
+    return bars[std::max (0, std::min (kSwellLengthCount - 1, index))];
+}
+inline double swellVolumeDb (float p)
+{
+    return -12.0 + 24.0 * (double) clampParam01 (p);
+}
+inline float swellVolumeParam (double db)
+{
+    return clampParam01 ((float) ((db + 12.0) / 24.0));
+}
+inline int swellCurveIndex (float p)
+{
+    return p < 0.34f ? 0 : (p < 0.67f ? 1 : 2);
+}
+inline const char* swellCurveName (int index)
+{
+    static const char* names[3] = { "Suave", "Lineal", "Dramatica" };
+    return names[std::max (0, std::min (2, index))];
+}
+inline bool isSwellEffect (Effect e) { return e == Effect::Swell; }
+// Migracion V7 -> V8: largo viejo (1/2 tiempos, 1/2 compases en
+// 4/4) a compases nuevos, y volumen -3 dB porque el default V8
+// subio ~3 dB: la zona vieja suena como sonaba.
+inline std::array<float, kMaxEffectParams> migrateLegacySwellParams (
+    const std::array<float, 3>& old)
+{
+    static const int legacyLength[4] = { 0, 1, 3, 5 };
+    const int oldIdx = std::min (3, (int) (clampParam01 (old[0]) * 4.0f));
+    std::array<float, kMaxEffectParams> params {};
+    params[0] = swellLengthParam (legacyLength[oldIdx]);
+    params[1] = clampParam01 (old[1]);
+    params[2] = clampParam01 (old[2]);
+    params[3] = swellVolumeParam (-3.0);
+    params[4] = 0.0f; // curva suave, la de siempre
+    return params;
+}
 
 inline EffectSettings defaultSettings (Effect e)
 {
@@ -98,10 +270,15 @@ inline EffectSettings defaultSettings (Effect e)
     EffectSettings s;
     switch (e)
     {
-        case Effect::Swell:   s = { 0.65f, { 0.62f, 0.55f, 0.375f } }; break; // 1 compas, gap 30 ms
+        case Effect::Swell:   s = { 0.65f, { swellLengthParam (3), 0.55f, 0.375f,
+                                            swellVolumeParam (0.0), 0.0f } }; break; // 1 compas, gap 30 ms, +3 dB vs V7
         case Effect::Reverse: s = { 0.75f, { 0.55f, 0.55f, 0.15f } }; break;
-        case Effect::Throw:   s = { 0.70f, { 0.10f, 0.50f, 0.50f } }; break;
-        case Effect::Delay:   s = { 0.45f, { 0.10f, 0.42f, 0.70f } }; break;
+        case Effect::Throw:   s = { 0.70f, { delayDivisionParam (5), 0.62f, 1.0f,
+                                            delayLowCutParam (300.0), delayHighCutParam (3200.0),
+                                            0.75f, 0.85f } }; break; // 3/16 calido
+        case Effect::Delay:   s = { 0.55f, { delayDivisionParam (5), 0.47f, 1.0f,
+                                            delayLowCutParam (250.0), delayHighCutParam (5000.0),
+                                            0.55f, 0.85f } }; break; // 3/16 ping-pong
         case Effect::Stutter: s = { 0.85f, { 0.50f, 0.35f, 0.40f } }; break;
         case Effect::Tape:    s = { 0.90f, { 0.50f, 0.30f, 0.35f } }; break;
         case Effect::Doubler: s = { 0.45f, { 0.50f, 0.45f, 0.55f } }; break;
@@ -115,24 +292,24 @@ inline EffectSettings defaultSettings (Effect e)
 
 inline const char* effectParamName (Effect e, int index)
 {
-    static const char* names[kEffectSlots][3] = {
-        { "Division",  "Feedback",   "Tono"       }, // Throw
+    static const char* names[kEffectSlots][kMaxEffectParams] = {
+        { "Tiempo",    "Feedback",   "Modo", "Low-cut", "High-cut", "Ducking", "Ancho" }, // Throw
         { "Largo",     "Tono",       "Tremolo"    }, // Reverse
         { "Rate",      "Gate",       "Build"      }, // Stutter
         { "Frenada",   "Wow",        "Saturacion" }, // Tape
         { "Semitonos", "Formante",   "Saturacion" }, // Demon
         { "Ancho",     "Detune",     "Modulacion" }, // Doubler
         { "Suciedad",  "Resonancia", "Ancho banda"}, // Phone
-        { "Division",  "Feedback",   "Ping-pong"  }, // Delay
+        { "Tiempo",    "Feedback",   "Modo", "Low-cut", "High-cut", "Ducking", "Ancho" }, // Delay
         { "Tamano",    "Tono",       "Predelay"   }, // Reverb
-        { "Largo",     "Tono",       "Gap"        }, // Swell
+        { "Largo",     "Brillo",     "Gap", "Volumen", "Curva" }, // Swell
         { "Corte",     "Resonancia", "Modo"       }, // Filter
         { "Velocidad", "Ancho",      "Forma"      }, // Pan
         { "Rate",      "Apertura",   "Patron"     }, // Gate
         { "Bits",      "Downsample", "Tono"       }, // Crush
         { "Octava",    "Tono",       "Ancho"      }  // Octave
     };
-    return names[(int) e][std::max (0, std::min (2, index))];
+    return names[(int) e][std::max (0, std::min (kMaxEffectParams - 1, index))];
 }
 
 // Presets FACON: punto de partida musical por efecto. Aplicar uno
@@ -147,11 +324,13 @@ struct Preset
 inline const std::vector<Preset>& presets()
 {
     static const std::vector<Preset> list = {
-        { "Entrada de cristal", Effect::Swell,   { 0.65f, { 0.62f, 0.62f, 0.375f } } },
-        { "Entrada profunda",   Effect::Swell,   { 0.75f, { 0.90f, 0.38f, 0.50f } } },
-        { "Respiro corto",      Effect::Swell,   { 0.55f, { 0.12f, 0.55f, 0.25f } } },
-        { "Throw de coro",      Effect::Throw,   { 0.75f, { 0.10f, 0.55f, 0.45f } } },
-        { "Eco que florece",    Effect::Delay,   { 0.50f, { 0.62f, 0.55f, 0.85f } } },
+        { "Entrada de cristal", Effect::Swell,   { 0.65f, { swellLengthParam (3), 0.62f, 0.375f, swellVolumeParam (1.0), 0.0f } } },
+        { "Entrada profunda",   Effect::Swell,   { 0.75f, { swellLengthParam (5), 0.38f, 0.50f, swellVolumeParam (2.0), 1.0f } } },
+        { "Respiro corto",      Effect::Swell,   { 0.55f, { swellLengthParam (0), 0.55f, 0.25f, swellVolumeParam (0.0), 0.5f } } },
+        { "Throw de coro",      Effect::Throw,   { 0.75f, { delayDivisionParam (5), 0.62f, 1.0f, delayLowCutParam (300.0), delayHighCutParam (3800.0), 0.78f, 0.85f } } },
+        { "Eco que florece",    Effect::Delay,   { 0.58f, { delayDivisionParam (8), 0.58f, 1.0f, delayLowCutParam (220.0), delayHighCutParam (6500.0), 0.72f, 0.90f } } },
+        { "Eco de pulperia",    Effect::Delay,   { 0.50f, { delayDivisionParam (7), 0.52f, 0.5f, delayLowCutParam (320.0), delayHighCutParam (2400.0), 0.68f, 0.55f } } },
+        { "Rebote criollo",     Effect::Delay,   { 0.56f, { delayDivisionParam (4), 0.45f, 1.0f, delayLowCutParam (180.0), delayHighCutParam (11000.0), 0.45f, 1.0f } } },
         { "Reverb que florece", Effect::Reverb,  { 0.50f, { 0.62f, 0.50f, 0.55f } } },
         { "Sombra",             Effect::Octave,  { 0.62f, { 0.15f, 0.38f, 0.30f } } },
         { "Peso",               Effect::Octave,  { 0.50f, { 0.15f, 0.42f, 0.35f } } },
@@ -169,9 +348,9 @@ inline const char* effectHelp (Effect e)
 {
     switch (e)
     {
-        case Effect::Swell:   return "SWELL: pinta sobre la palabra de entrada; la reverb invertida crece antes y desemboca en el ataque.";
-        case Effect::Throw:   return "THROW: pinta el final de la frase; el eco sale disparado y se agacha cuando vuelve la voz.";
-        case Effect::Delay:   return "DELAY: eco creativo al tempo que florece en los huecos sin tapar la voz.";
+        case Effect::Swell:   return "SWELL: pinta sobre la palabra; crece antes en compases, con volumen y curva propios, y desemboca en el ataque.";
+        case Effect::Throw:   return "THROW: pinta el final de la frase; elegi tiempo y filtro, el eco sale disparado y se agacha bajo la voz.";
+        case Effect::Delay:   return "DELAY: tiempo musical, filtro en el loop y ducking; cada repeticion se oscurece como cinta.";
         case Effect::Reverb:  return "REVERB: cola plate a hall filtrada, para abrir una palabra o un final.";
         case Effect::Reverse: return "REVERSE: la frase dada vuelta con reverb y tremolo al tempo, gesto de transicion.";
         case Effect::Stutter: return "STUTTER: repeticiones al tempo que crecen; ideal justo antes del coro.";
@@ -228,11 +407,10 @@ namespace detail
 {
     inline float clamp01 (float v) { return std::max (0.0f, std::min (1.0f, v)); }
 
-    // Divisiones de delay/throw en fracciones de negra (beat).
-    inline double divisionBeats (float p)
+    // Divisiones V8 de delay/throw (ver delayDivisionBeats arriba).
+    inline double divisionBeats (float p, int beatsPerBar = 4)
     {
-        const double divs[4] = { 0.75, 0.5, 1.0, 1.5 }; // corchea c/punto, corchea, negra, negra c/punto
-        return divs[std::min (3, (int) (clamp01 (p) * 4.0f))];
+        return delayDivisionBeats (delayDivisionIndex (p), beatsPerBar);
     }
     // Rates de stutter/gate/pan en fracciones de negra.
     inline double rateBeats (float p)
@@ -240,10 +418,11 @@ namespace detail
         const double rates[4] = { 0.5, 0.25, 0.125, 0.0625 }; // 1/8, 1/16, 1/32, 1/64
         return rates[std::min (3, (int) (clamp01 (p) * 4.0f))];
     }
-    // Largo del swell en negras: 1 tiempo, 2 tiempos, 1 y 2 compases.
-    inline double swellBeats (float p)
+    // Largo del swell en negras segun compases elegidos.
+    inline double swellBeats (float p, int beatsPerBar = 4)
     {
-        return p < 0.25f ? 1.0 : (p < 0.50f ? 2.0 : (p < 0.75f ? 4.0 : 8.0));
+        return swellLengthBars (swellLengthIndex (p))
+               * (double) std::max (1, beatsPerBar);
     }
     // Gap del swell: silencio entre el pico y el ataque (0..80 ms).
     inline double swellGapSeconds (float p) { return clamp01 (p) * 0.080; }
@@ -256,10 +435,33 @@ inline std::string effectParamDisplay (Effect e, int index, float value)
     char buf[32];
     auto pct = [&] { std::snprintf (buf, sizeof (buf), "%d%%", (int) std::lround (p * 100.0f)); return std::string (buf); };
 
-    if ((e == Effect::Throw || e == Effect::Delay) && index == 0)
+    if (isEchoEffect (e))
     {
-        const char* names[4] = { "3/16", "1/8", "1/4", "3/8" };
-        return names[std::min (3, (int) (p * 4.0f))];
+        if (index == 0)
+            return delayDivisionName (delayDivisionIndex (p));
+        if (index == 1)
+        {
+            std::snprintf (buf, sizeof (buf), "%d%%",
+                           (int) std::lround (delayFeedback (p) * 100.0f));
+            return buf;
+        }
+        if (index == 2)
+            return delayModeName (delayModeIndex (p));
+        if (index == 3)
+        {
+            std::snprintf (buf, sizeof (buf), "%d Hz",
+                           (int) std::lround (delayLowCutHz (p)));
+            return buf;
+        }
+        if (index == 4)
+        {
+            const double hz = delayHighCutHz (p);
+            if (hz >= 10000.0)
+                std::snprintf (buf, sizeof (buf), "%.0f kHz", hz / 1000.0);
+            else
+                std::snprintf (buf, sizeof (buf), "%.1f kHz", hz / 1000.0);
+            return buf;
+        }
     }
     if ((e == Effect::Stutter) && index == 0)
     {
@@ -267,25 +469,49 @@ inline std::string effectParamDisplay (Effect e, int index, float value)
         return names[std::min (3, (int) (p * 4.0f))];
     }
     if (e == Effect::Swell && index == 0)
-        return p < 0.25f ? "1 tiempo" : (p < 0.50f ? "2 tiempos"
-               : (p < 0.75f ? "1 compas" : "2 compases"));
+        return std::string (swellLengthName (swellLengthIndex (p)))
+               + " compas";
     if (e == Effect::Swell && index == 2)
     {
         std::snprintf (buf, sizeof (buf), "%d ms", (int) std::lround (p * 80.0f));
         return buf;
     }
+    if (e == Effect::Swell && index == 3)
+    {
+        const double db = swellVolumeDb (p);
+        std::snprintf (buf, sizeof (buf), "%s%.0f dB",
+                       db > 0.4 ? "+" : "", db);
+        return buf;
+    }
+    if (e == Effect::Swell && index == 4)
+        return swellCurveName (swellCurveIndex (p));
     if (e == Effect::Octave && index == 0)
         return p < 0.34f ? "-12 st" : (p < 0.67f ? "+12 st" : "Ambas");
     return pct();
 }
 
 // Segundos de cola despues de la zona (segun parametros, con margen).
-inline double effectTail (Effect e, const std::array<float, 3>& params)
+inline double effectTail (Effect e,
+                          const std::array<float, kMaxEffectParams>& params,
+                          double bpm = 120.0, int beatsPerBar = 4)
 {
     switch (e)
     {
-        case Effect::Throw:   return 3.4;
-        case Effect::Delay:   return 3.4;
+        case Effect::Throw:
+        case Effect::Delay:
+        {
+            // Cola segun tiempo + feedback: repeticiones hasta caer
+            // bajo -54 dB (tope practico 24), para que un delay de
+            // 1 compas con feedback alto no se corte en el export.
+            const double beat = bpm > 0.0 ? 60.0 / bpm : 0.5;
+            const double delaySec = delayDivisionBeats (
+                delayDivisionIndex (params[0]), beatsPerBar) * beat;
+            const double fb = delayFeedback (params[1]);
+            const int repeats = fb <= 0.01 ? 1
+                : std::min (24, std::max (2,
+                    (int) std::ceil (std::log (0.002) / std::log (fb))));
+            return std::min (20.0, delaySec * repeats + 0.25);
+        }
         case Effect::Reverse: return 1.2 + 1.6 * params[0];
         case Effect::Reverb:  return 1.4 + 3.2 * params[0];
         case Effect::Swell:   return 0.15;
@@ -300,7 +526,8 @@ struct Region
     double start = 0.0;  // segundos desde el inicio de la captura
     double end   = 0.0;
     float  mix   = 0.85f;
-    std::array<float, 3> params { 0.5f, 0.5f, 0.5f }; // snapshot al pintar
+    std::array<float, kMaxEffectParams> params {
+        0.5f, 0.5f, 0.5f, 0.5f, 0.5f, 0.5f, 0.5f }; // snapshot al pintar
 };
 
 struct StereoBuffer
@@ -311,6 +538,487 @@ struct StereoBuffer
     std::size_t length() const { return ch[0].size(); }
     double duration() const { return sampleRate > 0 ? (double) length() / sampleRate : 0.0; }
 };
+
+
+namespace detail { inline float cubic (const std::vector<float>&, double); }
+
+// ---- MEMORIA DE TIMELINE V9 (tipo Melodyne) ----
+// Lienzo indexado por posicion de la cancion: cada tramo que suena
+// con la captura armada queda guardado en su compas exacto y nada
+// se olvida al grabar otra seccion. Punch-in: repasar un tramo
+// actualiza solo ese tramo, con crossfade corto en los bordes.
+// El mapa de cobertura dice que hay grabado y que falta. Sin JUCE:
+// el procesador lo usa tal cual y los tests lo prueban solo.
+struct MemoryInterval
+{
+    std::int64_t start = 0; // samples relativos al origen del lienzo
+    std::int64_t end = 0;
+};
+
+class TimelineMemory
+{
+public:
+    void init (std::int64_t capacitySamples, double sampleRate)
+    {
+        capacity_ = std::max<std::int64_t> (0, capacitySamples);
+        sampleRate_ = sampleRate > 0.0 ? sampleRate : 44100.0;
+        for (auto& c : canvas_.ch)
+            c.assign ((std::size_t) capacity_, 0.0f);
+        canvas_.sampleRate = sampleRate_;
+        coverage_.assign ((std::size_t) capacity_, 0);
+        extent_ = 0;
+        covered_ = 0;
+        originSample_ = -1;
+        originPpq_ = 0.0;
+        bpm_ = 0.0;
+        segmentActive_ = false;
+    }
+
+    bool ready() const { return capacity_ > 0; }
+    std::int64_t capacity() const { return capacity_; }
+    double sampleRate() const { return sampleRate_; }
+    std::int64_t extent() const { return extent_; }
+    std::int64_t coveredSamples() const { return covered_; }
+    bool hasAudio() const { return covered_ > 0; }
+    std::int64_t originSample() const { return originSample_; }
+    double originPpq() const { return originPpq_; }
+    double bpm() const { return bpm_; }
+    void setOrigin (std::int64_t sample, double ppq, double bpm)
+    {
+        originSample_ = sample;
+        if (ppq >= 0.0) originPpq_ = ppq;
+        if (bpm > 0.0) bpm_ = bpm;
+    }
+    void setOriginPpq (double ppq) { originPpq_ = ppq; }
+    void setBpm (double bpm) { if (bpm > 0.0) bpm_ = bpm; }
+
+    void clear()
+    {
+        for (auto& c : canvas_.ch)
+            std::fill (c.begin(), c.end(), 0.0f);
+        std::fill (coverage_.begin(), coverage_.end(), (std::uint8_t) 0);
+        extent_ = 0;
+        covered_ = 0;
+        originSample_ = -1;
+        segmentActive_ = false;
+    }
+
+    float sample (int channel, std::int64_t pos) const
+    {
+        if (pos < 0 || pos >= capacity_)
+            return 0.0f;
+        return canvas_.ch[(std::size_t) std::max (0, std::min (1, channel))]
+                         [(std::size_t) pos];
+    }
+    bool coveredAt (std::int64_t pos) const
+    {
+        return pos >= 0 && pos < capacity_
+               && coverage_[(std::size_t) pos] != 0;
+    }
+
+    // Escribe un bloque del DAW en su posicion de cancion. Devuelve
+    // samples escritos; si la posicion cae antes del origen devuelve
+    // el negativo de lo que falta correr el lienzo (rebase), y si
+    // cae despues de la capacidad escribe lo que entra (o 0).
+    // Solo hilo de audio (o carga con la captura pausada): sin allocs.
+    int write (std::int64_t songPos, const float* left, const float* right,
+               int numSamples, int fadeSamples)
+    {
+        if (! ready() || numSamples <= 0 || songPos < 0)
+            return 0;
+        if (originSample_ < 0)
+            originSample_ = songPos;
+        const std::int64_t rel = songPos - originSample_;
+        if (rel < 0)
+            return (int) rel; // falta rebase hacia atras
+        if (rel >= capacity_)
+            return 0;         // memoria llena hacia adelante
+        const int toWrite = (int) std::min<std::int64_t> (
+            numSamples, capacity_ - rel);
+        // Segmento nuevo (arranque, salto o loop): crossfade de
+        // entrada si pisa audio ya grabado, para no clickear.
+        const bool newSegment = ! segmentActive_
+                                || rel != segmentExpected_;
+        if (newSegment)
+        {
+            endSegment (fadeSamples);
+            segmentActive_ = true;
+            segmentStart_ = rel;
+            segmentFadeLeft_ = coveredAt (rel)
+                ? std::max (0, fadeSamples) : 0;
+            segmentFadeTotal_ = std::max (1, segmentFadeLeft_);
+        }
+        const float* src[2] = { left, right != nullptr ? right : left };
+        for (int i = 0; i < toWrite; ++i)
+        {
+            const std::int64_t pos = rel + i;
+            float w = 1.0f;
+            if (segmentFadeLeft_ > 0)
+            {
+                const float t = 1.0f - (float) segmentFadeLeft_
+                                           / (float) segmentFadeTotal_;
+                w = 0.5f - 0.5f * std::cos (3.14159265f * t);
+                --segmentFadeLeft_;
+            }
+            for (int c = 0; c < 2; ++c)
+            {
+                float& dst = canvas_.ch[(std::size_t) c][(std::size_t) pos];
+                dst = dst * (1.0f - w) + src[c][i] * w;
+            }
+            if (coverage_[(std::size_t) pos] == 0)
+            {
+                coverage_[(std::size_t) pos] = 1;
+                ++covered_;
+            }
+        }
+        extent_ = std::max (extent_, rel + toWrite);
+        segmentExpected_ = rel + toWrite;
+        segmentEnd_ = rel + toWrite;
+        return toWrite;
+    }
+
+    // Cierra el segmento: si despues sigue audio viejo, el ultimo
+    // tramo nuevo se funde hacia el valor siguiente para que el
+    // empalme punch-out no haga un escalon audible.
+    void endSegment (int fadeSamples)
+    {
+        if (! segmentActive_)
+            return;
+        segmentActive_ = false;
+        const int fade = (int) std::min<std::int64_t> (
+            std::max (0, fadeSamples),
+            std::max<std::int64_t> (0, segmentEnd_ - segmentStart_));
+        if (fade <= 0 || ! coveredAt (segmentEnd_))
+            return;
+        for (int c = 0; c < 2; ++c)
+        {
+            auto& ch = canvas_.ch[(std::size_t) c];
+            const float next = ch[(std::size_t) segmentEnd_];
+            for (int i = 0; i < fade; ++i)
+            {
+                const std::int64_t pos = segmentEnd_ - fade + i;
+                const float t = (float) (i + 1) / (float) fade;
+                const float w = 0.5f - 0.5f * std::cos (3.14159265f * t);
+                ch[(std::size_t) pos] =
+                    ch[(std::size_t) pos] * (1.0f - w) + next * w;
+            }
+        }
+    }
+    bool segmentActive() const { return segmentActive_; }
+
+    // Corre el lienzo a la derecha para capturar antes del origen.
+    // Devuelve los samples corridos (0 si no entra). Hilo de fondo.
+    std::int64_t shiftRight (std::int64_t amount)
+    {
+        if (amount <= 0 || extent_ + amount > capacity_)
+            return 0;
+        endSegment (0);
+        for (auto& c : canvas_.ch)
+        {
+            std::move_backward (c.begin(), c.begin() + (long) extent_,
+                                c.begin() + (long) (extent_ + amount));
+            std::fill (c.begin(), c.begin() + (long) amount, 0.0f);
+        }
+        std::move_backward (coverage_.begin(),
+                            coverage_.begin() + (long) extent_,
+                            coverage_.begin() + (long) (extent_ + amount));
+        std::fill (coverage_.begin(), coverage_.begin() + (long) amount,
+                   (std::uint8_t) 0);
+        extent_ += amount;
+        if (originSample_ >= 0)
+            originSample_ -= amount;
+        return amount;
+    }
+
+    // Olvida un rango (samples relativos): audio y cobertura fuera.
+    void forgetRange (std::int64_t start, std::int64_t end)
+    {
+        endSegment (0);
+        start = std::max<std::int64_t> (0, start);
+        end = std::min (capacity_, end);
+        for (std::int64_t i = start; i < end; ++i)
+        {
+            if (coverage_[(std::size_t) i] != 0)
+                --covered_;
+            coverage_[(std::size_t) i] = 0;
+            canvas_.ch[0][(std::size_t) i] = 0.0f;
+            canvas_.ch[1][(std::size_t) i] = 0.0f;
+        }
+        while (extent_ > 0 && ! coveredAt (extent_ - 1))
+            --extent_;
+    }
+
+    std::vector<MemoryInterval> intervals() const
+    {
+        std::vector<MemoryInterval> out;
+        std::int64_t i = 0;
+        while (i < extent_)
+        {
+            if (coverage_[(std::size_t) i] == 0) { ++i; continue; }
+            const std::int64_t start = i;
+            while (i < extent_ && coverage_[(std::size_t) i] != 0)
+                ++i;
+            out.push_back ({ start, i });
+        }
+        return out;
+    }
+
+    // Copia recortada al extent (huecos en silencio) para render.
+    StereoBuffer snapshot() const
+    {
+        StereoBuffer out;
+        out.sampleRate = sampleRate_;
+        for (int c = 0; c < 2; ++c)
+            out.ch[(std::size_t) c].assign (
+                canvas_.ch[(std::size_t) c].begin(),
+                canvas_.ch[(std::size_t) c].begin() + (long) extent_);
+        return out;
+    }
+    void copyRange (std::int64_t start, int count, StereoBuffer& out) const
+    {
+        out.sampleRate = sampleRate_;
+        const std::int64_t n = std::max<std::int64_t> (
+            0, std::min<std::int64_t> (count, extent_ - start));
+        for (int c = 0; c < 2; ++c)
+        {
+            out.ch[(std::size_t) c].assign ((std::size_t) n, 0.0f);
+            if (n > 0 && start >= 0)
+                std::copy (canvas_.ch[(std::size_t) c].begin() + (long) start,
+                           canvas_.ch[(std::size_t) c].begin()
+                               + (long) (start + n),
+                           out.ch[(std::size_t) c].begin());
+        }
+    }
+
+    // Cambio de sample rate conservando la memoria (cubico).
+    void resample (double newRate, std::int64_t newCapacity)
+    {
+        if (newRate <= 0.0 || std::abs (newRate - sampleRate_) < 0.5)
+        {
+            if (newCapacity > capacity_)
+            {
+                for (auto& c : canvas_.ch)
+                    c.resize ((std::size_t) newCapacity, 0.0f);
+                coverage_.resize ((std::size_t) newCapacity, 0);
+                capacity_ = newCapacity;
+            }
+            return;
+        }
+        const double ratio = newRate / sampleRate_;
+        TimelineMemory next;
+        next.init (newCapacity, newRate);
+        const std::int64_t newExtent = std::min (
+            newCapacity, (std::int64_t) std::llround (extent_ * ratio));
+        for (std::int64_t i = 0; i < newExtent; ++i)
+        {
+            const double pos = (double) i / ratio;
+            for (int c = 0; c < 2; ++c)
+                next.canvas_.ch[(std::size_t) c][(std::size_t) i] =
+                    detail::cubic (canvas_.ch[(std::size_t) c], pos);
+            const std::int64_t srcPos = (std::int64_t) std::llround (pos);
+            if (coveredAt (srcPos))
+            {
+                next.coverage_[(std::size_t) i] = 1;
+                ++next.covered_;
+            }
+        }
+        next.extent_ = newExtent;
+        next.originSample_ = originSample_ >= 0
+            ? (std::int64_t) std::llround (originSample_ * ratio) : -1;
+        next.originPpq_ = originPpq_;
+        next.bpm_ = bpm_;
+        *this = std::move (next);
+    }
+
+    // ---- Persistencia sparse: solo tramos capturados, 16-bit ----
+    // Blob binario propio (el procesador lo comprime con GZIP y lo
+    // guarda en base64 dentro del estado). Huecos cortos (<0.25 s)
+    // se fusionan para no fragmentar. Tope de bytes: si se excede
+    // devuelve vacio y el llamador avisa sin perder las zonas.
+    std::vector<std::uint8_t> encode (std::size_t maxBytes) const
+    {
+        std::vector<std::uint8_t> out;
+        auto put32 = [&] (std::uint32_t v)
+        {
+            for (int i = 0; i < 4; ++i)
+                out.push_back ((std::uint8_t) (v >> (8 * i)));
+        };
+        auto put64 = [&] (std::int64_t v)
+        {
+            const auto u = (std::uint64_t) v;
+            for (int i = 0; i < 8; ++i)
+                out.push_back ((std::uint8_t) (u >> (8 * i)));
+        };
+        auto putDouble = [&] (double d)
+        {
+            std::uint64_t u = 0;
+            std::memcpy (&u, &d, 8);
+            put64 ((std::int64_t) u);
+        };
+        out.insert (out.end(), { 'F', 'C', 'N', 'M' });
+        put32 (1); // version del blob
+        putDouble (sampleRate_);
+        put64 (originSample_);
+        putDouble (originPpq_);
+        putDouble (bpm_);
+        // Tramos fusionando huecos cortos.
+        const std::int64_t mergeGap = (std::int64_t) (sampleRate_ * 0.25);
+        auto runs = intervals();
+        std::vector<MemoryInterval> merged;
+        for (const auto& r : runs)
+        {
+            if (! merged.empty() && r.start - merged.back().end <= mergeGap)
+                merged.back().end = r.end;
+            else
+                merged.push_back (r);
+        }
+        put32 ((std::uint32_t) merged.size());
+        for (const auto& r : merged)
+        {
+            put64 (r.start);
+            put64 (r.end - r.start);
+            for (std::int64_t i = r.start; i < r.end; ++i)
+                for (int c = 0; c < 2; ++c)
+                {
+                    const float v = std::max (-1.0f, std::min (1.0f,
+                        canvas_.ch[(std::size_t) c][(std::size_t) i]));
+                    const auto q = (std::int16_t) std::lround (v * 32767.0f);
+                    out.push_back ((std::uint8_t) ((std::uint16_t) q & 0xff));
+                    out.push_back ((std::uint8_t) ((std::uint16_t) q >> 8));
+                }
+            if (out.size() > maxBytes)
+                return {};
+        }
+        return out;
+    }
+
+    bool decode (const std::uint8_t* data, std::size_t size,
+                 std::int64_t capacitySamples)
+    {
+        if (data == nullptr || size < 44
+            || std::memcmp (data, "FCNM", 4) != 0)
+            return false;
+        std::size_t pos = 4;
+        auto get32 = [&]() -> std::uint32_t
+        {
+            std::uint32_t v = 0;
+            for (int i = 0; i < 4 && pos < size; ++i)
+                v |= (std::uint32_t) data[pos++] << (8 * i);
+            return v;
+        };
+        auto get64 = [&]() -> std::int64_t
+        {
+            std::uint64_t v = 0;
+            for (int i = 0; i < 8 && pos < size; ++i)
+                v |= (std::uint64_t) data[pos++] << (8 * i);
+            return (std::int64_t) v;
+        };
+        auto getDouble = [&]() -> double
+        {
+            const std::int64_t bits = get64();
+            double d = 0.0;
+            std::memcpy (&d, &bits, 8);
+            return d;
+        };
+        if (get32() != 1)
+            return false;
+        const double sr = getDouble();
+        const std::int64_t origin = get64();
+        const double ppq = getDouble();
+        const double bpm = getDouble();
+        if (sr < 8000.0 || sr > 384000.0 || ! std::isfinite (ppq))
+            return false;
+        const std::uint32_t chunks = get32();
+        if (chunks > 4096)
+            return false;
+        init (capacitySamples, sr);
+        originSample_ = origin;
+        originPpq_ = ppq;
+        bpm_ = bpm;
+        for (std::uint32_t k = 0; k < chunks; ++k)
+        {
+            if (pos + 16 > size)
+                return false;
+            const std::int64_t start = get64();
+            const std::int64_t count = get64();
+            if (start < 0 || count < 0 || start + count > capacity_
+                || pos + (std::size_t) count * 4 > size)
+                return false;
+            for (std::int64_t i = 0; i < count; ++i)
+                for (int c = 0; c < 2; ++c)
+                {
+                    const auto q = (std::int16_t) (
+                        (std::uint16_t) data[pos]
+                        | ((std::uint16_t) data[pos + 1] << 8));
+                    pos += 2;
+                    canvas_.ch[(std::size_t) c][(std::size_t) (start + i)] =
+                        (float) q / 32767.0f;
+                }
+            for (std::int64_t i = start; i < start + count; ++i)
+                if (coverage_[(std::size_t) i] == 0)
+                {
+                    coverage_[(std::size_t) i] = 1;
+                    ++covered_;
+                }
+            extent_ = std::max (extent_, start + count);
+        }
+        return true;
+    }
+
+private:
+    StereoBuffer canvas_;
+    std::vector<std::uint8_t> coverage_;
+    std::int64_t capacity_ = 0;
+    std::int64_t extent_ = 0;
+    std::int64_t covered_ = 0;
+    std::int64_t originSample_ = -1;
+    double originPpq_ = 0.0;
+    double bpm_ = 0.0;
+    double sampleRate_ = 44100.0;
+    bool segmentActive_ = false;
+    std::int64_t segmentStart_ = 0;
+    std::int64_t segmentEnd_ = 0;
+    std::int64_t segmentExpected_ = -1;
+    int segmentFadeLeft_ = 0;
+    int segmentFadeTotal_ = 1;
+};
+
+// Etiqueta de cobertura en compases: "9-16 y 33-48". Fusiona
+// intervalos que se tocan en la grilla de compases.
+inline std::string memoryCoverageLabel (
+    const std::vector<MemoryInterval>& intervals, double originPpq,
+    double bpm, double sampleRate, int timeSigNumerator)
+{
+    if (intervals.empty() || bpm <= 0.0 || sampleRate <= 0.0)
+        return {};
+    const int numerator = std::max (1, timeSigNumerator);
+    const double beatSec = 60.0 / bpm;
+    std::vector<std::pair<int, int>> bars;
+    for (const auto& iv : intervals)
+    {
+        const double startPpq = originPpq
+            + (double) iv.start / sampleRate / beatSec;
+        const double endPpq = originPpq
+            + (double) iv.end / sampleRate / beatSec;
+        const int first = barForPpq (startPpq, numerator);
+        const int last = barForPpq (std::max (startPpq, endPpq - 0.001),
+                                    numerator);
+        if (! bars.empty() && first <= bars.back().second + 1)
+            bars.back().second = std::max (bars.back().second, last);
+        else
+            bars.push_back ({ first, last });
+    }
+    std::string out;
+    for (std::size_t i = 0; i < bars.size(); ++i)
+    {
+        if (i > 0)
+            out += (i + 1 == bars.size() ? " y " : ", ");
+        out += std::to_string (bars[i].first);
+        if (bars[i].second > bars[i].first)
+            out += "-" + std::to_string (bars[i].second);
+    }
+    return out;
+}
 
 // Goma: despinta el rango [start,end] recortando y partiendo zonas.
 // Una zona atravesada por el medio queda en dos; las tocadas en un
@@ -348,13 +1056,14 @@ inline std::vector<Region> eraseRange (const std::vector<Region>& regions,
 
 // Segundos de audio que el render necesita ANTES del inicio de la
 // captura (el swell crece antes de la palabra pintada).
-inline double renderPreRollSeconds (const std::vector<Region>& regions, double bpm)
+inline double renderPreRollSeconds (const std::vector<Region>& regions,
+                                    double bpm, int beatsPerBar = 4)
 {
     const double beat = bpm > 0.0 ? 60.0 / bpm : 0.5;
     double need = 0.0;
     for (const auto& r : regions)
         if (r.effect == Effect::Swell)
-            need = std::max (need, detail::swellBeats (r.params[0]) * beat
+            need = std::max (need, detail::swellBeats (r.params[0], beatsPerBar) * beat
                                    + detail::swellGapSeconds (r.params[2]) - r.start);
     return std::max (0.0, need);
 }
@@ -616,38 +1325,80 @@ namespace detail
         return result;
     }
 
-    // ------------------------------------------ eco creativo ping-pong
-    // Delay estereo con cross-feedback (ping-pong), filtro y saturacion
-    // suave en el loop, y ducking: el eco se agacha solo cuando la voz
-    // suena, para no taparla nunca. Devuelve solo el wet con cola.
+    // ------------------------------------------ eco creativo V8
+    // Delay/throw con tiempo musical exacto (lectura cubica con
+    // fraccion de sample), filtro biquad DENTRO del loop: la salida
+    // de la linea pasa por low-cut + high-cut antes de sonar y de
+    // volver, asi cada repeticion se filtra mas que la anterior,
+    // como un delay analogico/tape. Saturacion suave y soft-clip en
+    // el loop: feedback al 90% no autooscila descontrolado.
+    // Modos: Mono (suma a un eco central), Estereo (cada canal su
+    // loop) y Ping-pong (cross-feedback, rebota L-R). Ducking por
+    // envolvente de la voz seca y ancho por mid/side a la salida.
+    struct EchoOptions
+    {
+        double delaySamples = 0.0;
+        float feedback = 0.4f;   // 0..0.90
+        double lowCutHz = 250.0;
+        double highCutHz = 5000.0;
+        int mode = 2;            // 0 mono, 1 estereo, 2 ping-pong
+        float ducking = 0.55f;   // 0..1
+        float width = 0.85f;     // 0..1
+        double tailSec = 3.4;
+    };
+
     inline std::array<std::vector<float>, 2> echoWet (
         const std::array<std::vector<float>, 2>& seg,
         const StereoBuffer& src, std::size_t srcStart,
-        double sr, std::size_t delaySamples, float feedback, float tone,
-        float pingpong, double tailSec, float duckAmount)
+        double sr, const EchoOptions& opt)
     {
-        const std::size_t outLen = seg[0].size() + (std::size_t) (sr * tailSec);
+        const std::size_t outLen = seg[0].size()
+                                   + (std::size_t) (sr * opt.tailSec);
         std::array<std::vector<float>, 2> result;
         result[0].assign (outLen, 0.0f);
         result[1].assign (outLen, 0.0f);
 
-        const std::size_t lineLen = std::max<std::size_t> (1, delaySamples);
+        const double delaySamples = std::max (1.0, opt.delaySamples);
+        const std::size_t lineLen = (std::size_t) std::ceil (delaySamples)
+                                    + 8192;
         std::array<std::vector<float>, 2> lines;
         lines[0].assign (lineLen, 0.0f);
         lines[1].assign (lineLen, 0.0f);
-        std::size_t idx = 0;
-        OnePole lp[2];
-        Biquad hp[2];
+        std::size_t write = 0;
+
+        // Filtro del loop: HP + LP biquad con resonancia suave. Los
+        // coeficientes son fijos por render (offline): sin zipper.
+        Biquad hp[2], lp[2];
         for (int c = 0; c < 2; ++c)
         {
-            lp[c].setFreq (sr, 1400.0 + 3600.0 * tone); // techo 5 kHz
-            hp[c].set (FilterType::Highpass, sr, 300.0, 0.7);
+            hp[c].set (FilterType::Highpass, sr, opt.lowCutHz, 0.707);
+            lp[c].set (FilterType::Lowpass, sr, opt.highCutHz, 0.9);
         }
+        const float feedback = std::max (0.0f, std::min (0.90f, opt.feedback));
+        const float duckAmount = clamp01 (opt.ducking);
+
+        auto readLine = [&] (int c, double readPos) -> float
+        {
+            const auto& buf = lines[(std::size_t) c];
+            const long base = (long) std::floor (readPos);
+            const float frac = (float) (readPos - (double) base);
+            auto at = [&] (long k) -> float
+            {
+                const long m = (long) buf.size();
+                return buf[(std::size_t) ((k % m + m) % m)];
+            };
+            const float x0 = at (base - 1), x1 = at (base),
+                        x2 = at (base + 1), x3 = at (base + 2);
+            return x1 + 0.5f * frac * (x2 - x0
+                   + frac * (2.0f * x0 - 5.0f * x1 + 4.0f * x2 - x3
+                   + frac * (3.0f * (x1 - x2) + x3 - x0)));
+        };
 
         // Envolvente del dry para el ducking (ataque rapido, release musical).
         float env = 0.0f;
         const float attack = (float) (1.0 - std::exp (-1.0 / (0.004 * sr)));
         const float release = (float) (1.0 - std::exp (-1.0 / (0.19 * sr)));
+        const float sideGain = 0.15f + 0.85f * clamp01 (opt.width);
 
         for (std::size_t i = 0; i < outLen; ++i)
         {
@@ -659,21 +1410,69 @@ namespace detail
             const float duck = 1.0f - duckAmount
                                * std::min (1.0f, env * 2.4f);
 
-            float delayed[2] = { lines[0][idx], lines[1][idx] };
+            const double readPos = (double) write - delaySamples;
+            float delayed[2], filtered[2];
             for (int c = 0; c < 2; ++c)
             {
-                const float in = i < seg[(std::size_t) c].size()
-                                     ? seg[(std::size_t) c][i] : 0.0f;
-                const float cross = delayed[1 - c];
-                float fb = lerp (delayed[c], cross, pingpong);
-                fb = hp[c].process (lp[c].process (fb));
-                fb = softClip (fb, 1.35f);
-                lines[(std::size_t) c][idx] = in + fb * feedback;
-                result[(std::size_t) c][i] = delayed[c] * duck;
+                delayed[c] = readLine (c, readPos);
+                filtered[c] = lp[c].process (hp[c].process (delayed[c]));
             }
-            idx = (idx + 1) % lineLen;
+            if (opt.mode == 0)
+            {
+                // Mono: un solo eco central (promedio de canales).
+                const float mono = 0.5f * (filtered[0] + filtered[1]);
+                filtered[0] = filtered[1] = mono;
+            }
+
+            float in[2];
+            for (int c = 0; c < 2; ++c)
+                in[c] = i < seg[(std::size_t) c].size()
+                            ? seg[(std::size_t) c][i] : 0.0f;
+            if (opt.mode == 0)
+                in[0] = in[1] = 0.5f * (in[0] + in[1]);
+
+            for (int c = 0; c < 2; ++c)
+            {
+                // Ping-pong: lo que vuelve a cada linea es el eco
+                // filtrado del OTRO canal (rebota L-R-L-R).
+                const float fbSource = opt.mode == 2 ? filtered[1 - c]
+                                                     : filtered[c];
+                // Perdida leve del loop: aun con feedback 90% y
+                // filtro abierto las repeticiones decaen, nunca
+                // autooscilan contra el limitador.
+                // tanh pelado (ganancia <= 1): el softClip
+                // normalizado amplifica senal chica y en un loop
+                // eso autooscila.
+                const float fb = std::tanh (fbSource * 1.15f);
+                lines[(std::size_t) c][write] =
+                    std::tanh (in[c] * 0.88f + fb * feedback * 0.93f);
+            }
+
+            // Salida con ancho mid/side y ducking.
+            const float mid = 0.5f * (filtered[0] + filtered[1]);
+            const float side = 0.5f * (filtered[0] - filtered[1]) * sideGain;
+            result[0][i] = (mid + side) * duck;
+            result[1][i] = (mid - side) * duck;
+            write = (write + 1) % lineLen;
         }
         return result;
+    }
+
+    inline EchoOptions echoOptionsFromParams (
+        const std::array<float, kMaxEffectParams>& params,
+        double sr, double beat, int beatsPerBar, double tailSec)
+    {
+        EchoOptions opt;
+        opt.delaySamples = sr * beat
+            * delayDivisionBeats (delayDivisionIndex (params[0]), beatsPerBar);
+        opt.feedback = delayFeedback (params[1]);
+        opt.mode = delayModeIndex (params[2]);
+        opt.lowCutHz = delayLowCutHz (params[3]);
+        opt.highCutHz = delayHighCutHz (params[4]);
+        opt.ducking = clamp01 (params[5]);
+        opt.width = clamp01 (params[6]);
+        opt.tailSec = tailSec;
+        return opt;
     }
 
     // Pitch shift que conserva la duracion, estereo-linkeado (la misma
@@ -759,7 +1558,8 @@ namespace detail
     }
 
     inline void applyRegion (StereoBuffer& out, const StereoBuffer& src,
-                             const Region& region, double bpm, std::size_t pad)
+                             const Region& region, double bpm, std::size_t pad,
+                             int beatsPerBar = 4)
     {
         const double sr = src.sampleRate;
         const std::size_t s = (std::size_t) std::max (0.0, std::floor (region.start * sr));
@@ -819,7 +1619,10 @@ namespace detail
                 // termina "gap" ms ANTES del ataque (consonante limpia),
                 // HPF 250 Hz, low-pass que abre al crecer, nivel por
                 // debajo de la palabra seca y ducking si hay voz sonando.
-                const double swellSec = swellBeats (p0) * beat;
+                const double swellSec = swellBeats (p0, beatsPerBar) * beat;
+                const float volumeGain = (float) std::pow (
+                    10.0, swellVolumeDb (region.params[3]) / 20.0);
+                const int curve = swellCurveIndex (region.params[4]);
                 const std::size_t swellLen = std::max<std::size_t> (
                     256, (std::size_t) (sr * swellSec));
                 const std::size_t gapLen = (std::size_t) (sr * swellGapSeconds (p2));
@@ -914,10 +1717,11 @@ namespace detail
                 const std::size_t take = std::min (swellLen, wetLen);
                 const std::size_t wetFrom = wetLen - take;
 
-                // --- Nivel: pico ~8 dB bajo la palabra a MIX 50%
-                // (V3 normalizaba AL pico de la voz: tosco). Tambien
-                // tope por RMS para que no tape aunque la palabra sea
-                // muy dinamica.
+                // --- Nivel: default V8 ~5 dB bajo la palabra (V7
+                // quedaba ~8 dB abajo y a veces no se escuchaba);
+                // VOLUMEN suma/resta hasta 12 dB sobre eso. Tope
+                // por RMS para que no tape aunque la palabra sea
+                // muy dinamica; el softClip final evita clipping.
                 float swellPeak = 0.0f;
                 double swellRmsSum = 0.0;
                 const std::size_t lastQuarter = wetLen - std::max<std::size_t> (1, take / 4);
@@ -938,13 +1742,14 @@ namespace detail
                 if (swellEndRms > 0.0001 && wordRms > 0.0001)
                     normGain = std::min (normGain, (float) (
                         wordRms * 2.0 * (double) mix / swellEndRms));
-                normGain = std::min (normGain, 4.0f);
+                normGain = std::min (normGain, 4.0f)
+                           * 1.4125f /* +3 dB default V8 */ * volumeGain;
 
                 // --- Ubicar: termina gapLen antes del ataque.
                 const long endPos = (long) outS - (long) gapLen;
                 const long startPos = endPos - (long) take;
-                const double lpStart = 1100.0 + 2800.0 * p1;  // oscuro al nacer
-                const double lpEnd   = 4600.0 + 6400.0 * p1;  // brilla al crecer
+                const double lpStart = 900.0 + 2600.0 * p1;   // oscuro al nacer
+                const double lpEnd   = 3800.0 + 9200.0 * p1;  // BRILLO al crecer
                 OnePole lp[2];
                 Biquad hpOut[2];
                 for (int c = 0; c < 2; ++c)
@@ -957,9 +1762,18 @@ namespace detail
                 for (std::size_t i = 0; i < take; ++i)
                 {
                     const double t = (double) i / (double) take;
-                    // Crecimiento exponencial suave, sin bombeo.
-                    float env = (float) ((std::exp (2.3 * t) - 1.0)
-                                         / (std::exp (2.3) - 1.0));
+                    // CURVA de crecimiento: suave (la de siempre),
+                    // lineal, o dramatica (aguanta y explota al final).
+                    // En largos largos la suave se abre antes: si no,
+                    // un swell de 2 compases recien se oye en el ultimo.
+                    const double softExp = 2.3 * std::min (
+                        1.0, 2.0 / std::max (0.25, swellSec));
+                    float env = curve == 1 ? (float) t
+                        : curve == 2
+                            ? (float) ((std::exp (4.2 * t) - 1.0)
+                                       / (std::exp (4.2) - 1.0))
+                            : (float) ((std::exp (softExp * t) - 1.0)
+                                       / (std::exp (softExp) - 1.0));
                     if (i < fadeIn)
                         env *= 0.5f - 0.5f * std::cos ((float) kPi * (float) i / (float) fadeIn);
                     if (i + fadeOut >= take)
@@ -1181,16 +1995,16 @@ namespace detail
             }
             case Effect::Delay:
             {
-                const auto dSamples = (std::size_t) (sr * beat * divisionBeats (p0));
-                auto wet = echoWet (seg, src, s, sr, dSamples,
-                                    0.18f + 0.58f * p1, 0.55f, p2,
-                                    effectTail (region.effect, region.params), 0.55f);
+                const double tail = effectTail (region.effect, region.params,
+                                                bpm, beatsPerBar);
+                auto wet = echoWet (seg, src, s, sr,
+                    echoOptionsFromParams (region.params, sr, beat,
+                                           beatsPerBar, tail));
                 addWet (wet, 0.85f * mix);
                 break;
             }
             case Effect::Throw:
             {
-                const auto dSamples = (std::size_t) (sr * beat * divisionBeats (p0));
                 // El dry se agacha con curva suave para que la frase
                 // "salga" hacia el eco, sin hueco feo.
                 for (int c = 0; c < 2; ++c)
@@ -1200,9 +2014,11 @@ namespace detail
                         out.ch[(std::size_t) c][outS + i] =
                             seg[(std::size_t) c][i] * (1.0f - 0.42f * mix * g);
                     }
-                auto wet = echoWet (seg, src, s, sr, dSamples,
-                                    0.30f + 0.52f * p1, p2, 0.65f,
-                                    effectTail (region.effect, region.params), 0.75f);
+                const double tail = effectTail (region.effect, region.params,
+                                                bpm, beatsPerBar);
+                auto wet = echoWet (seg, src, s, sr,
+                    echoOptionsFromParams (region.params, sr, beat,
+                                           beatsPerBar, tail));
                 addWet (wet, 1.0f * mix);
                 break;
             }
@@ -1278,15 +2094,16 @@ namespace detail
 inline StereoBuffer renderRegions (const StereoBuffer& src,
                                    std::vector<Region> regions, double bpm,
                                    bool fxOnly = false,
-                                   const std::atomic<bool>* cancel = nullptr)
+                                   const std::atomic<bool>* cancel = nullptr,
+                                   int beatsPerBar = 4)
 {
     const std::size_t pad = (std::size_t) std::ceil (
-        renderPreRollSeconds (regions, bpm) * src.sampleRate);
+        renderPreRollSeconds (regions, bpm, beatsPerBar) * src.sampleRate);
     std::size_t extra = 0;
     for (const auto& r : regions)
     {
         const auto need = (std::size_t) std::ceil (
-            (r.end + effectTail (r.effect, r.params)) * src.sampleRate);
+            (r.end + effectTail (r.effect, r.params, bpm, beatsPerBar)) * src.sampleRate);
         if (need > src.length() + extra)
             extra = need - src.length();
     }
@@ -1307,7 +2124,7 @@ inline StereoBuffer renderRegions (const StereoBuffer& src,
         if (cancel != nullptr && cancel->load (std::memory_order_relaxed))
             return out; // cancelado: el llamador descarta el resultado
         if (isKeptEffect (r.effect))
-            detail::applyRegion (out, src, r, bpm, pad);
+            detail::applyRegion (out, src, r, bpm, pad, beatsPerBar);
     }
 
     // Limitador suave de techo: nada clipea al sumar colas, y por

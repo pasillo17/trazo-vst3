@@ -1,20 +1,148 @@
-# FACÓN — GAUCHO PLUGINS · plugin VST3 para Windows
+# FACON — GAUCHO PLUGINS · plugin VST3 para Windows
 
 Pintá efectos de voz sobre la onda, sin automatizar. El toque final
 creativo sobre una voz ya mezclada: SWELL (reverb invertida que
 crece hasta el ataque), throws y delays con ducking, reverb,
 reverse, stutter, tape, doubler, octava y teléfono. **10 efectos,
-los necesarios**, cada uno con su MIX y 3 parámetros recordados,
+los necesarios**, cada uno con su MIX y parámetros recordados
+(DELAY/THROW y SWELL con panel expandido propio),
 zoom de precisión con snap y monitor **MIX / DELTA / ORIGINAL**
 para escuchar solo lo que el plugin agrega.
 
-El binario es `FACON.vst3` (sin acento, por Windows/CMake); en la
-interfaz se lee **FACÓN**, marca **GAUCHO PLUGINS**.
+Se lee **FACON** sin acento en todas partes (el acento se veía
+corrupto en Ableton), marca **GAUCHO PLUGINS**, y en el header y al
+pie dice **HECHO EN ARGENTINA**.
+
+## Qué cambió en la V10
+
+Solo piel: **«Gauchesco Minimalista»**, el sistema de diseño de
+Alejo aplicado con su paleta y proporciones exactas. DSP, memoria
+Melodyne, delay, preview, goma con clic derecho, swell y
+persistencia quedan intactos.
+
+- **Tokens literales del CSS** en `Source/GauchoLookAndFeel.h`:
+  cada variable es un `juce::Colour` dentro del
+  `gaucho::CustomLookAndFeel` (ver tabla abajo).
+- **Proporciones del CSS**: laterales de quebracho de 14px con
+  sombra interna y vetas vectoriales casi invisibles, header de
+  48px + barra de presets de 36px, display con radio 4, grilla
+  12.5%×25% y radial cálido `#241F1A → #141311`, medidores
+  verticales de 6px, perillas de 52px con anillo ámbar de 2px y
+  tapa hueso de 34px, perilla hero MIX de 68px con glow, footer
+  de 28px. Tipografía Inter (fallback Helvetica/Arial) y lecturas
+  en JetBrains Mono (fallback Consolas/Courier), con
+  letter-spacing en títulos y etiquetas.
+- **Detalles gauchescos vectoriales** (`juce::Path`, sin
+  imágenes): guarda pampa en línea fina de 1px en los bordes del
+  display y bajo la barra de presets, y silueta del gaucho
+  (sombrero, poncho, facón al cinto) en línea de 1px con
+  opacidad 0.14 en una esquina del display, bajo la onda. Todo
+  en la imagen cacheada: cero costo por frame.
+- **Fuera el skeuomorfismo de la V9**: sin cuero, sin plata
+  mecanizada, sin bordó ni dorado de juguete. La profundidad
+  viene de gradientes sutiles, bordes finos de 1px y el glow
+  ámbar. Un solo acento ámbar para todos los efectos; la zona se
+  distingue por su chip con nombre.
+
+### Tokens (CSS → juce::Colour)
+
+| CSS | Valor | Token |
+|---|---|---|
+| `--bg-chassis` | `#1D1C1A` | `gaucho::bgChassis` |
+| `--bg-header` | `#252320` | `gaucho::bgHeader` |
+| `--bg-display` | `#141311` | `gaucho::bgDisplay` |
+| `--bg-knob-well` | `#121110` | `gaucho::bgKnobWell` |
+| `.preset-bar` | `#1F1E1C` | `gaucho::presetBar` |
+| `.footer` | `#171614` | `gaucho::footer` |
+| borde ventana | `#33302C` | `gaucho::windowEdge` |
+| radial display | `#241F1A` | `gaucho::displayGlow` |
+| `--wood-light/mid/dark` | `#6B3A1E/#4A2511/#2B1408` | `gaucho::woodLight/Mid/Dark` |
+| `--accent-amber` | `#E5A96D` | `gaucho::accentAmber` |
+| `--accent-amber-hot` | `#F5CFA0` | `gaucho::accentAmberHot` |
+| `--accent-glow` | `rgba(229,169,109,0.35)` | `gaucho::accentGlow` |
+| medidor bajo | `#9C5A25` | `gaucho::meterLow` |
+| `--text-primary` | `#EAE4D9` | `gaucho::textPrimary` |
+| `--text-secondary` | `#8E877D` | `gaucho::textSecondary` |
+| `--border-subtle` | `rgba(234,228,217,0.08)` | `gaucho::borderSubtle` |
+| `--grid-line` | `rgba(234,228,217,0.06)` | `gaucho::gridLine` |
+| `--knob-cap/shadow` | `#DDD6C9/#A69F92` | `gaucho::knobCap/knobCapShadow` |
+| `--knob-indicator` | `#252320` | `gaucho::knobIndicator` |
+
+## Qué cambió en la V9
+
+- **Memoria de timeline tipo Melodyne**: con **CAPTURAR** armado,
+  cada sección que suena queda guardada en su compás exacto y nada
+  se olvida al grabar otra. Grabás el verso 9-16, después el coro
+  33-48, y el verso sigue ahí. Repasar un tramo lo actualiza solo
+  a él (punch-in con crossfade anti-click); el loop completa su
+  sección sin borrar. Pintar ya no desarma la captura.
+- **La memoria sobrevive al proyecto**: al guardar, los tramos
+  capturados van dentro del estado del plugin (sparse, 16-bit,
+  comprimido con GZIP; ~10 MB/min sin comprimir, bastante menos
+  comprimido en voz, tope 48 MB con aviso si se excede). Al
+  reabrir, onda, cobertura y efectos están sin recapturar. La
+  carga es en hilo de fondo. Proyectos V8 y anteriores abren
+  igual: zonas quedan y la primera pasada llena la memoria.
+- **Mapa de cobertura**: rombito guarda lleno dorado en los
+  bloques de 4 compases capturados, hueco tenue en los que
+  faltan; lo no grabado se ve apagado y el estado dice
+  «Memoria: 9-16 y 33-48 capturados».
+- **Controles**: CAPTURAR arma/desarma la memoria, **Olvidar**
+  borra solo el bloque de 4 compases del playhead, **Nueva toma**
+  limpia memoria y zonas. Cargar audio llena su compás sin
+  borrar el resto. Capacidad total 5 minutos de timeline.
+- **Nombre y origen**: FACON sin acento en interfaz, presets,
+  archivos exportados y este README; **HECHO EN ARGENTINA** en el
+  header (con rombito guarda) y grabado al pie. Todos los textos
+  de la interfaz van sin acentos para que nada se vea corrupto
+  en Windows/Ableton.
+- **Más premium**: paneles con gradiente de cuero y luz de borde,
+  knobs plata mecanizados con marcas, arco dorado con punto
+  luminoso y tapa central con rombito, botones con luz superior,
+  píldora activa con filo dorado, guarda pampas más fina y onda
+  con brillo controlado. Mismo layout, mismo rendimiento.
+
+## Qué cambió en la V8
+
+- **DELAY/THROW desarrollados**: 12 tiempos musicales en píldoras
+  (1/32, 1/16, 1/16., 1/8T, 1/8, **3/16**, 1/4T, 1/4, 3/8, 1/2,
+  1/2., 1 compás) con los ms según BPM en el título, **filtro en
+  el loop** (Low-cut 20 Hz–1 kHz y High-cut 1–18 kHz: cada
+  repetición se filtra más, como cinta), presets rápidos
+  Abierto/Cálido/Teléfono/Oscuro, Feedback 0–90% sin
+  autooscilación, modo Mono/Estéreo/Ping-pong, Ducking y Ancho.
+  Cola completa hasta 1 compás con feedback alto en export/delta.
+- **SWELL más presente y configurable**: default ~3 dB más arriba
+  (de ~−8 a ~−5 dB bajo la palabra), **Volumen −12 a +12 dB**,
+  **Largo en compases** (1/4 · 1/2 · 3/4 · 1 · 1½ · 2, con
+  segundos según BPM), Brillo, Gap y **Curva**
+  Suave/Lineal/Dramática. Si la palabra está muy al inicio avisa
+  «falta aire antes de la palabra»; el pre-roll igual va completo
+  en el export/delta.
+- **Escuchar desde acá (preview interno)**: clic izquierdo en la
+  regla de compases o doble clic en la onda reproduce la
+  captura/render desde ese punto, con MIX/DELTA/ORIGINAL y
+  playhead crema. Botón **Escuchar/Parar** y **Loop 4 compases**
+  para repetir el bloque (9–12, 13–16...). No mueve el playhead
+  de Ableton (un VST3 no puede: la API es de solo lectura); si el
+  DAW arranca, el preview se detiene y nunca se suma. La tecla
+  espacio no se captura, para no robársela a Ableton. Ruta futura
+  real para mover el playhead de Live: companion Max for Live o
+  Remote Script vía OSC (`current_song_time` / `start_playing` de
+  la Live API), fuera de la V8.
+- **Izquierdo pinta, derecho despinta**: clic derecho y arrastrar
+  es la goma principal, sin cambiar de herramienta ni menú
+  contextual; clic derecho simple borra ese tramo. El toggle
+  Pincel/Goma y la tecla E quedan como alternativa. Ctrl+Z
+  deshace el trazo completo.
+- **Compatibilidad**: las zonas DELAY/THROW/SWELL viejas cargan
+  con valores equivalentes (mismo tiempo, feedback, filtro y
+  nivel que tenían).
 
 ## Qué cambió en la V7 (solo visual)
 
 Rediseño desde las referencias de Alejo, sin tocar DSP ni
-rendimiento: layout FACÓN/Voxgaucho (header con logo grande,
+rendimiento: layout FACON/Voxgaucho (header con logo grande,
 preset con flechas, BPM/compás reales del DAW, onda dorada
 gigante con zonas doradas y chip, barra de acciones
 Capturar/Nueva toma/MIX-DELTA-ORIGINAL/Arrastrar al DAW/
@@ -60,7 +188,7 @@ efectos que no existen. La marca sigue **GAUCHO PLUGINS**.
 - **Nombre nuevo, recall intacto**: el UID VST3 sale del
   manufacturer code (`Trzo`) y el plugin code (`Trz1`), que no
   cambiaron, y el tag del estado guardado tampoco. Los proyectos
-  de Ableton con TRAZO abren FACÓN con zonas y ajustes. Solo hay
+  de Ableton con TRAZO abren FACON con zonas y ajustes. Solo hay
   que borrar el `TRAZO.vst3` viejo para no verlo duplicado.
 
 Rendimiento y estabilidad de la V5 intactos: pirámide de picos,
@@ -71,7 +199,7 @@ renders, hilos seguros. El SWELL no se tocó.
 
 - **Cargar la voz**: arrastrá un WAV/AIFF/FLAC/MP3 sobre la ventana
   (o **Cargar audio**); queda ubicado en el compás actual y se
-  alinea con −/+ compás/tiempo. O dale play y FACÓN captura la
+  alinea con −/+ compás/tiempo. O dale play y FACON captura la
   pasada. (Un VST3 no puede leer el clip de la pista en Ableton:
   eso sería ARA. La vía segura es el archivo desde el
   explorador/browser.)
@@ -82,13 +210,18 @@ renders, hilos seguros. El SWELL no se tocó.
   la etiqueta de la regla dice cuál (9–12, 13–16...) y el borde
   superior marca dónde está el playhead.
 - **Zoom**: rueda sobre la onda, −/+/Fit, arrastrar la regla para
-  pan, doble clic en la regla para Fit, Shift+rueda pan. Snap
+  pan, Shift+rueda pan, tecla 0 = Fit. Snap
   off/compás/tiempo/1/16 con el botón Snap.
-- **Goma**: botón, tecla **E** o clic derecho arrastrando; despinta
-  solo lo que toca y parte zonas. Ctrl+Z deshace, **B** pincel,
-  Supr borra la zona seleccionada.
-- **Escuchar**: play desde el mismo compás y suena con efecto
-  puesto. **DELTA** (D) = solo lo agregado, **ORIGINAL** (O) =
+- **Goma**: **clic derecho y arrastrar** despinta solo lo que toca
+  y parte zonas, sin cambiar de herramienta; clic derecho simple
+  borra ese tramo. Botón Goma y tecla **E** como alternativa.
+  Ctrl+Z deshace el trazo completo, **B** pincel, Supr borra la
+  zona seleccionada.
+- **Escuchar desde acá**: clic en la regla o doble clic en la onda
+  = preview interno desde ese punto (playhead crema), con
+  **Loop 4 compases** opcional. Con el DAW sonando manda el DAW.
+- **Escuchar en la pista**: play desde el mismo compás y suena con
+  efecto puesto. **DELTA** (D) = solo lo agregado, **ORIGINAL** (O) =
   A/B seco, **MIX** (M) = resultado. Fuera de la zona capturada
   suena original (en DELTA, silencio: ahí no se agrega nada).
 - **Arrastrar a la playlist**: agarrá **Arrastrar FX** y soltalo
@@ -97,15 +230,15 @@ renders, hilos seguros. El SWELL no se tocó.
   hace lo mismo con voz + efectos. **Guardar WAV** (24 bits) sigue
   como opción discreta.
 
-Sin zonas, FACÓN deja pasar el audio intacto, sin latencia agregada.
+Sin zonas, FACON deja pasar el audio intacto, sin latencia agregada.
 
-## Los 10 efectos (MIX + 3 parámetros)
+## Los 10 efectos (MIX + parámetros; DELAY/THROW/SWELL expandidos)
 
 | Efecto | Parámetros | Qué hace |
 |---|---|---|
-| SWELL | Largo, Tono, Gap | Reverb invertida de la primera palabra que crece y desemboca antes del ataque |
-| THROW | División, Feedback, Tono | Eco que sale de la frase, ducking, dry agachado |
-| DELAY | División, Feedback, Ping-pong | Delay creativo estéreo que no tapa la voz |
+| SWELL | Largo (compases), Volumen, Brillo, Gap, Curva | Reverb invertida que crece antes del ataque, ~−5 dB bajo la palabra |
+| THROW | Tiempo, Feedback, Low/High-cut, Modo, Ducking, Ancho | Eco que sale de la frase y se agacha bajo la voz |
+| DELAY | Tiempo, Feedback, Low/High-cut, Modo, Ducking, Ancho | Delay filtrable en el loop, cada repetición más oscura |
 | REVERB | Tamaño, Tono, Predelay | FDN plate→hall modulada, retorno filtrado |
 | REVERSE | Largo, Tono, Trémolo | Frase invertida + reverb, trémolo al tempo |
 | STUTTER | Rate, Gate, Build | Repeticiones al tempo que crecen y se abren |
@@ -115,8 +248,10 @@ Sin zonas, FACÓN deja pasar el audio intacto, sin latencia agregada.
 | PHONE | Suciedad, Resonancia, Ancho banda | Teléfono con saturación paralela |
 
 Presets: Entrada de cristal, Entrada profunda, Respiro corto, Throw
-de coro, Eco que florece, Reverb que florece, Sombra, Peso, Brillo,
-Teléfono roto, Stutter de transición, Doble de coro.
+de coro (3/16 cálido), Eco que florece, Eco de pulpería (1/4 oscuro
+con ducking), Rebote criollo (1/8 ping-pong brillante), Reverb que
+florece, Sombra, Peso, Brillo, Teléfono roto, Stutter de transición,
+Doble de coro.
 
 ## Compilar el .vst3
 
@@ -130,8 +265,8 @@ Teléfono roto, Stutter de transición, Doble de coro.
    `FACON-VST3-Windows`, ruta
    `build/FACON_artefacts/Release/VST3/FACON.vst3`.
 2. La compilación arranca sola (o Actions → Run workflow). Incluye
-   la prueba automática de los 10 efectos, el swell, el delta y
-   los bloques de 4 compases.
+   la prueba automática de los 10 efectos, divisiones y filtro del
+   delay, volumen/largo del swell, delta y bloques de 4 compases.
 3. Verde → descargá el artefacto **FACON-VST3-Windows**,
    descomprimilo, cerrá Ableton y copiá la carpeta `FACON.vst3` a
    `%LOCALAPPDATA%\Programs\Common\VST3\`.
@@ -154,13 +289,18 @@ Visual Studio 2022 Community (C++) + CMake en PATH, doble clic en
   (`kBrandName` / `kProductName`).
 - `Source/PluginProcessor.*` — captura/carga, render en fondo con
   debounce y cancelación, reproducción en el lugar con crossfade,
-  monitor MIX/DELTA/ORIGINAL, persistencia compatible V1–V5.
+  monitor MIX/DELTA/ORIGINAL, preview interno, persistencia
+  compatible V1–V10 (memoria incluida desde V9).
   El hilo de audio nunca bloquea ni libera memoria.
-- `Source/PluginEditor.*` — interfaz V7: grafito cálido/cuero,
-  guarda pampas fina, onda dorada con secciones de 4 compases,
-  píldoras con ícono, 3 paneles, ayuda contextual y arrastre.
+- `Source/PluginEditor.*` — interfaz V10 «Gauchesco
+  Minimalista»: quebracho, ámbar y hueso, guarda y silueta
+  vectoriales, onda con secciones de 4 compases, píldoras con
+  ícono, 3 paneles, ayuda contextual y arrastre.
+- `Source/GauchoLookAndFeel.h` — tokens del CSS como
+  `juce::Colour`, tipografías, guarda/silueta en `juce::Path` y
+  el `CustomLookAndFeel` (perillas 52/68px, botones, combo).
 - `Tests/dsp_test.cpp` — prueba automática (también corre en CI).
-- `CMakeLists.txt` — JUCE 8.0.12, VST3 + Standalone, versión 0.7.0,
+- `CMakeLists.txt` — JUCE 8.0.12, VST3 + Standalone, versión 0.10.0,
   producto FACON, compañía GAUCHO PLUGINS.
 
 Nombre, códigos (`Trzo`/`Trz1`) e identidad son propios. Si algún
