@@ -34,6 +34,8 @@ void TrazoProcessor::prepareToPlay (double sampleRate, int)
     expectedNextPosition = -1;
     wasPlaying = false;
     wetGain = 0.0f;
+    deltaGain = 0.0f;
+    dryGain = 1.0f;
     audioClipCache.reset();
     publishClip (nullptr);
 }
@@ -88,6 +90,12 @@ void TrazoProcessor::processBlock (juce::AudioBuffer<float>& buffer, juce::MidiB
     if (numIn == 1 && numOut > 1)
         buffer.copyFrom (1, 0, buffer, 0, 0, numSamples);
 
+    float inPeak = 0.0f;
+    for (int c = 0; c < numOut; ++c)
+        inPeak = std::max (inPeak, buffer.getMagnitude (c, 0, numSamples));
+    inputLevel.store (std::max (inPeak, inputLevel.load() * 0.90f));
+    const auto monitor = getMonitorMode();
+
     if (! isPlaying || numIn == 0)
     {
         // Fin de la pasada de captura: bloquearla y renderizar si hay zonas.
@@ -99,7 +107,30 @@ void TrazoProcessor::processBlock (juce::AudioBuffer<float>& buffer, juce::MidiB
         wasPlaying = false;
         expectedNextPosition = -1;
         wetGain = 0.0f;
+        deltaGain = 0.0f;
         wetActive.store (false);
+        if (monitor == MonitorMode::Delta)
+        {
+            // En DELTA parado no suena nada: no se esta agregando nada.
+            float g = dryGain;
+            const float step = 1.0f / 256.0f;
+            for (int i = 0; i < numSamples; ++i)
+            {
+                g = std::max (0.0f, g - step);
+                for (int c = 0; c < numOut; ++c)
+                    buffer.getWritePointer (c)[i] *= g;
+            }
+            dryGain = g;
+        }
+        else
+        {
+            dryGain = 1.0f;
+        }
+        float outPeak = 0.0f;
+        for (int c = 0; c < numOut; ++c)
+            outPeak = std::max (outPeak, buffer.getMagnitude (c, 0, numSamples));
+        outputLevel.store (std::max (outPeak, outputLevel.load() * 0.90f));
+        deltaLevel.store (deltaLevel.load() * 0.90f);
         return;
     }
     wasPlaying = true;
@@ -108,6 +139,7 @@ void TrazoProcessor::processBlock (juce::AudioBuffer<float>& buffer, juce::MidiB
     {
         // ---- Pasada de captura: suena el original, se guarda el dry ----
         wetGain = 0.0f;
+        deltaGain = 0.0f;
         wetActive.store (false);
 
         // Salto de posicion (loop, click en la regla, play desde otro compas):
@@ -142,10 +174,31 @@ void TrazoProcessor::processBlock (juce::AudioBuffer<float>& buffer, juce::MidiB
             capture.copyFrom (c, writePos, buffer, srcChannel, 0, toCopy);
         }
         capturedSamples.store (writePos + toCopy);
+        if (monitor == MonitorMode::Delta)
+        {
+            float g = dryGain;
+            const float step = 1.0f / 256.0f;
+            for (int i = 0; i < numSamples; ++i)
+            {
+                g = std::max (0.0f, g - step);
+                for (int c = 0; c < numOut; ++c)
+                    buffer.getWritePointer (c)[i] *= g;
+            }
+            dryGain = g;
+        }
+        else
+        {
+            dryGain = 1.0f;
+        }
+        float outPeak = 0.0f;
+        for (int c = 0; c < numOut; ++c)
+            outPeak = std::max (outPeak, buffer.getMagnitude (c, 0, numSamples));
+        outputLevel.store (std::max (outPeak, outputLevel.load() * 0.90f));
+        deltaLevel.store (deltaLevel.load() * 0.90f);
         return;
     }
 
-    // ---- Reproduccion en el lugar: render dentro del rango, dry fuera ----
+    // ---- Reproduccion en el lugar + monitor MIX/DELTA/ORIGINAL ----
     expectedNextPosition = positionInSamples >= 0 ? positionInSamples + numSamples : -1;
 
     if (auto lock = std::unique_lock<std::mutex> (publishMutex, std::try_to_lock);
@@ -154,45 +207,59 @@ void TrazoProcessor::processBlock (juce::AudioBuffer<float>& buffer, juce::MidiB
         audioClipCache = publishedClip;
     }
     const auto& clip = audioClipCache;
+    const juce::int64 clipLength = clip != nullptr
+                                       ? (juce::int64) clip->audio.length() : 0;
+    const juce::int64 offset = (clip != nullptr && positionInSamples >= 0)
+                                   ? positionInSamples - clip->startSample : -1;
 
-    if (clip == nullptr || clip->startSample < 0 || positionInSamples < 0)
-    {
-        wetGain = 0.0f;
-        wetActive.store (false);
-        return; // sin zonas o sin posicion: original intacto, cero costo
-    }
-
-    const juce::int64 clipLength = (juce::int64) clip->audio.length();
-    const juce::int64 offset = positionInSamples - clip->startSample;
-    const bool blockOverlaps = offset < clipLength && offset + numSamples > 0;
-
-    if (! blockOverlaps && wetGain <= 0.0f)
-    {
-        wetActive.store (false);
-        return; // fuera de la zona capturada: original intacto
-    }
-
-    const float gainStep = 1.0f / (float) crossfadeSamples;
+    // Objetivos de ganancia segun monitor y posicion. Fuera del rango:
+    // MIX/ORIGINAL = dry intacto, DELTA = silencio (nada agregado ahi).
+    // Dentro: MIX = render, DELTA = solo lo agregado, ORIGINAL = dry.
     float* out[2] = { buffer.getWritePointer (0),
                       numOut > 1 ? buffer.getWritePointer (1) : nullptr };
-
+    const float gainStep = 1.0f / 256.0f; // ~5 ms, sin clicks al cambiar
+    float deltaPeak = 0.0f;
     for (int i = 0; i < numSamples; ++i)
     {
         const juce::int64 clipPos = offset + i;
-        const float target = (clipPos >= 0 && clipPos < clipLength) ? 1.0f : 0.0f;
-        wetGain = wetGain < target ? std::min (target, wetGain + gainStep)
-                                   : std::max (target, wetGain - gainStep);
-        if (wetGain <= 0.0f)
-            continue;
+        const bool inside = clip != nullptr && clip->startSample >= 0
+                            && clipPos >= 0 && clipPos < clipLength;
+        float targetDry = 1.0f, targetWet = 0.0f, targetDelta = 0.0f;
+        if (inside && monitor == MonitorMode::Mix)
+        {
+            targetDry = 0.0f; targetWet = 1.0f;
+        }
+        else if (monitor == MonitorMode::Delta)
+        {
+            targetDry = 0.0f;
+            targetDelta = inside ? 1.0f : 0.0f;
+        }
+        auto approach = [gainStep] (float current, float target)
+        {
+            return current < target ? std::min (target, current + gainStep)
+                                    : std::max (target, current - gainStep);
+        };
+        dryGain = approach (dryGain, targetDry);
+        wetGain = approach (wetGain, targetWet);
+        deltaGain = approach (deltaGain, targetDelta);
+        if (dryGain >= 0.999f && wetGain <= 0.001f && deltaGain <= 0.001f)
+            continue; // dry puro: cero costo, cero alteracion
         for (int c = 0; c < 2 && out[c] != nullptr; ++c)
         {
-            const float wet = (clipPos >= 0 && clipPos < clipLength)
-                                  ? clip->audio.ch[(std::size_t) c][(std::size_t) clipPos]
-                                  : 0.0f;
-            out[c][i] = out[c][i] * (1.0f - wetGain) + wet * wetGain;
+            const float wet = inside
+                ? clip->audio.ch[(std::size_t) c][(std::size_t) clipPos] : 0.0f;
+            const float delta = inside
+                ? clip->delta.ch[(std::size_t) c][(std::size_t) clipPos] : 0.0f;
+            deltaPeak = std::max (deltaPeak, std::abs (delta * deltaGain));
+            out[c][i] = out[c][i] * dryGain + wet * wetGain + delta * deltaGain;
         }
     }
-    wetActive.store (wetGain > 0.5f);
+    wetActive.store (wetGain > 0.5f || deltaGain > 0.5f);
+    float outPeak = 0.0f;
+    for (int c = 0; c < numOut; ++c)
+        outPeak = std::max (outPeak, buffer.getMagnitude (c, 0, numSamples));
+    outputLevel.store (std::max (outPeak, outputLevel.load() * 0.90f));
+    deltaLevel.store (std::max (deltaPeak, deltaLevel.load() * 0.90f));
 }
 
 // ------------------------------------------------------------------ render
@@ -287,6 +354,22 @@ void TrazoProcessor::renderWorkerLoop()
         const auto padSamples = (juce::int64) std::llround (
             trazo::renderPreRollSeconds (regionsSnapshot, bpm) * currentSampleRate);
         clip->startSample = captureStartSample.load() - padSamples;
+        // DELTA exacto: render menos dry alineado (incluye pre-roll,
+        // colas y el limitador). Es lo que los efectos agregan, ni mas
+        // ni menos.
+        clip->delta.sampleRate = clip->audio.sampleRate;
+        for (int c = 0; c < 2; ++c)
+        {
+            clip->delta.ch[(std::size_t) c].resize (clip->audio.length());
+            for (std::size_t i = 0; i < clip->audio.length(); ++i)
+            {
+                const long dryPos = (long) i - (long) padSamples;
+                const float dry = (dryPos >= 0 && dryPos < (long) snapshot.length())
+                    ? snapshot.ch[(std::size_t) c][(std::size_t) dryPos] : 0.0f;
+                clip->delta.ch[(std::size_t) c][i] =
+                    clip->audio.ch[(std::size_t) c][i] - dry;
+            }
+        }
 
         if (generation == captureGeneration.load()
             && version == regionsVersion.load())
@@ -415,7 +498,8 @@ void TrazoProcessor::setRegions (std::vector<trazo::Region> newRegions)
 void TrazoProcessor::getStateInformation (juce::MemoryBlock& destData)
 {
     juce::XmlElement xml ("TRAZO");
-    xml.setAttribute ("version", 3);
+    xml.setAttribute ("version", 4);
+    xml.setAttribute ("monitor", (int) getMonitorMode());
     for (int i = 0; i < trazo::kNumEffects; ++i)
     {
         const auto settings = getEffectSettings (trazo::effectFromIndex (i));
@@ -446,6 +530,8 @@ void TrazoProcessor::setStateInformation (const void* data, int sizeInBytes)
     {
         if (! xml->hasTagName ("TRAZO"))
             return;
+        setMonitorMode ((MonitorMode) juce::jlimit (
+            0, 2, xml->getIntAttribute ("monitor", 0)));
         std::vector<trazo::Region> loaded;
         for (auto* el : xml->getChildIterator())
         {

@@ -1,5 +1,5 @@
 #pragma once
-// TRAZO V3 — motor de efectos offline, calidad de estudio.
+// TRAZO V4 — motor de efectos offline, calidad de estudio.
 // Es el toque final creativo sobre una voz YA mezclada: reverse reverb,
 // delays creativos, detalle tipo Feid. Todo se renderiza offline (sin
 // limite de CPU de tiempo real), con crossfades en los bordes de cada
@@ -24,10 +24,10 @@ inline constexpr double kPi = 3.14159265358979323846;
 enum class Effect
 {
     Throw, Reverse, Stutter, Tape, Demon, Doubler, Phone, Delay, Reverb,
-    Swell, Filter, Pan, Gate, Crush
+    Swell, Filter, Pan, Gate, Crush, Octave
 };
 
-inline constexpr int kNumEffects = 14;
+inline constexpr int kNumEffects = 15;
 
 inline Effect effectFromIndex (int i)
 {
@@ -52,6 +52,7 @@ inline const char* effectName (Effect e)
         case Effect::Pan:     return "PAN";
         case Effect::Gate:    return "GATE";
         case Effect::Crush:   return "CRUSH";
+        case Effect::Octave:  return "OCTAVA";
     }
     return "?";
 }
@@ -65,23 +66,26 @@ struct EffectSettings
 
 inline EffectSettings defaultSettings (Effect e)
 {
+    // Defaults musicales: al pintar sin tocar knobs ya suena a disco,
+    // no exagerado. El detalle creativo marca transiciones, no tapa.
     EffectSettings s;
     switch (e)
     {
-        case Effect::Swell:   s = { 0.80f, { 0.50f, 0.55f, 0.60f } }; break;
-        case Effect::Reverse: s = { 0.85f, { 0.55f, 0.55f, 0.15f } }; break;
-        case Effect::Throw:   s = { 0.80f, { 0.10f, 0.55f, 0.50f } }; break;
-        case Effect::Delay:   s = { 0.55f, { 0.10f, 0.45f, 0.70f } }; break;
-        case Effect::Stutter: s = { 0.90f, { 0.50f, 0.35f, 0.40f } }; break;
-        case Effect::Gate:    s = { 0.90f, { 0.50f, 0.55f, 0.10f } }; break;
-        case Effect::Filter:  s = { 0.95f, { 0.35f, 0.45f, 0.15f } }; break;
-        case Effect::Tape:    s = { 0.95f, { 0.50f, 0.30f, 0.35f } }; break;
-        case Effect::Demon:   s = { 0.85f, { 0.58f, 0.40f, 0.35f } }; break;
-        case Effect::Doubler: s = { 0.55f, { 0.50f, 0.45f, 0.55f } }; break;
-        case Effect::Phone:   s = { 0.90f, { 0.50f, 0.45f, 0.50f } }; break;
-        case Effect::Pan:     s = { 0.85f, { 0.40f, 0.75f, 0.20f } }; break;
-        case Effect::Crush:   s = { 0.70f, { 0.55f, 0.40f, 0.55f } }; break;
-        case Effect::Reverb:  s = { 0.55f, { 0.55f, 0.55f, 0.30f } }; break;
+        case Effect::Swell:   s = { 0.65f, { 0.62f, 0.55f, 0.375f } }; break; // 1 compas, gap 30 ms
+        case Effect::Reverse: s = { 0.75f, { 0.55f, 0.55f, 0.15f } }; break;
+        case Effect::Throw:   s = { 0.70f, { 0.10f, 0.50f, 0.50f } }; break;
+        case Effect::Delay:   s = { 0.45f, { 0.10f, 0.42f, 0.70f } }; break;
+        case Effect::Stutter: s = { 0.85f, { 0.50f, 0.35f, 0.40f } }; break;
+        case Effect::Gate:    s = { 0.85f, { 0.50f, 0.55f, 0.10f } }; break;
+        case Effect::Filter:  s = { 0.90f, { 0.35f, 0.45f, 0.15f } }; break;
+        case Effect::Tape:    s = { 0.90f, { 0.50f, 0.30f, 0.35f } }; break;
+        case Effect::Demon:   s = { 0.80f, { 0.58f, 0.40f, 0.35f } }; break;
+        case Effect::Doubler: s = { 0.45f, { 0.50f, 0.45f, 0.55f } }; break;
+        case Effect::Phone:   s = { 0.85f, { 0.50f, 0.45f, 0.50f } }; break;
+        case Effect::Pan:     s = { 0.80f, { 0.40f, 0.75f, 0.20f } }; break;
+        case Effect::Crush:   s = { 0.55f, { 0.55f, 0.40f, 0.55f } }; break;
+        case Effect::Reverb:  s = { 0.45f, { 0.55f, 0.55f, 0.30f } }; break;
+        case Effect::Octave:  s = { 0.45f, { 0.15f, 0.50f, 0.50f } }; break; // abajo: peso
     }
     return s;
 }
@@ -98,13 +102,42 @@ inline const char* effectParamName (Effect e, int index)
         { "Suciedad",  "Resonancia", "Ancho banda"}, // Phone
         { "Division",  "Feedback",   "Ping-pong"  }, // Delay
         { "Tamano",    "Tono",       "Predelay"   }, // Reverb
-        { "Largo",     "Tono",       "Crecimiento"}, // Swell
+        { "Largo",     "Tono",       "Gap"        }, // Swell
         { "Corte",     "Resonancia", "Modo"       }, // Filter
         { "Velocidad", "Ancho",      "Forma"      }, // Pan
         { "Rate",      "Apertura",   "Patron"     }, // Gate
-        { "Bits",      "Downsample", "Tono"       }  // Crush
+        { "Bits",      "Downsample", "Tono"       }, // Crush
+        { "Octava",    "Tono",       "Ancho"      }  // Octave
     };
     return names[(int) e][std::max (0, std::min (2, index))];
+}
+
+// Presets TRAZO: punto de partida musical por efecto. Aplicar uno
+// ajusta el efecto seleccionado (y la zona seleccionada si la hay).
+struct Preset
+{
+    const char* name;
+    Effect effect;
+    EffectSettings settings;
+};
+
+inline const std::vector<Preset>& presets()
+{
+    static const std::vector<Preset> list = {
+        { "Entrada de cristal", Effect::Swell,   { 0.65f, { 0.62f, 0.62f, 0.375f } } },
+        { "Entrada profunda",   Effect::Swell,   { 0.75f, { 0.90f, 0.38f, 0.50f } } },
+        { "Respiro corto",      Effect::Swell,   { 0.55f, { 0.12f, 0.55f, 0.25f } } },
+        { "Throw de coro",      Effect::Throw,   { 0.75f, { 0.10f, 0.55f, 0.45f } } },
+        { "Eco que florece",    Effect::Delay,   { 0.50f, { 0.62f, 0.55f, 0.85f } } },
+        { "Reverb que florece", Effect::Reverb,  { 0.50f, { 0.62f, 0.50f, 0.55f } } },
+        { "Sombra",             Effect::Demon,   { 0.70f, { 0.42f, 0.55f, 0.30f } } },
+        { "Peso",               Effect::Octave,  { 0.50f, { 0.15f, 0.42f, 0.35f } } },
+        { "Brillo",             Effect::Octave,  { 0.38f, { 0.50f, 0.65f, 0.70f } } },
+        { "Telefono roto",      Effect::Phone,   { 0.92f, { 0.72f, 0.65f, 0.30f } } },
+        { "Stutter de transicion", Effect::Stutter, { 0.88f, { 0.62f, 0.30f, 0.65f } } },
+        { "Doble de coro",      Effect::Doubler, { 0.55f, { 0.62f, 0.40f, 0.65f } } },
+    };
+    return list;
 }
 
 namespace detail
@@ -123,11 +156,13 @@ namespace detail
         const double rates[4] = { 0.5, 0.25, 0.125, 0.0625 }; // 1/8, 1/16, 1/32, 1/64
         return rates[std::min (3, (int) (clamp01 (p) * 4.0f))];
     }
-    // Largo de swell/reverse en negras: 1/4, 1/2 y 1 compas de 4/4.
+    // Largo del swell en negras: 1 tiempo, 2 tiempos, 1 y 2 compases.
     inline double swellBeats (float p)
     {
-        return p < 0.34f ? 1.0 : (p < 0.67f ? 2.0 : 4.0);
+        return p < 0.25f ? 1.0 : (p < 0.50f ? 2.0 : (p < 0.75f ? 4.0 : 8.0));
     }
+    // Gap del swell: silencio entre el pico y el ataque (0..80 ms).
+    inline double swellGapSeconds (float p) { return clamp01 (p) * 0.080; }
 } // namespace detail
 
 // Valor legible de un parametro para la UI (ej. "1/16", "-7 st", "6 bits").
@@ -147,8 +182,16 @@ inline std::string effectParamDisplay (Effect e, int index, float value)
         const char* names[4] = { "1/8", "1/16", "1/32", "1/64" };
         return names[std::min (3, (int) (p * 4.0f))];
     }
-    if ((e == Effect::Swell || e == Effect::Reverse) && index == 0)
-        return p < 0.34f ? "1/4" : (p < 0.67f ? "1/2" : "1 compas");
+    if (e == Effect::Swell && index == 0)
+        return p < 0.25f ? "1 tiempo" : (p < 0.50f ? "2 tiempos"
+               : (p < 0.75f ? "1 compas" : "2 compases"));
+    if (e == Effect::Swell && index == 2)
+    {
+        std::snprintf (buf, sizeof (buf), "%d ms", (int) std::lround (p * 80.0f));
+        return buf;
+    }
+    if (e == Effect::Octave && index == 0)
+        return p < 0.34f ? "-12 st" : (p < 0.67f ? "+12 st" : "Ambas");
     if (e == Effect::Demon && index == 0)
     {
         std::snprintf (buf, sizeof (buf), "-%d st", (int) std::lround (p * 12.0f));
@@ -248,7 +291,8 @@ inline double renderPreRollSeconds (const std::vector<Region>& regions, double b
     double need = 0.0;
     for (const auto& r : regions)
         if (r.effect == Effect::Swell)
-            need = std::max (need, detail::swellBeats (r.params[0]) * beat - r.start);
+            need = std::max (need, detail::swellBeats (r.params[0]) * beat
+                                   + detail::swellGapSeconds (r.params[2]) - r.start);
     return std::max (0.0, need);
 }
 
@@ -437,6 +481,12 @@ namespace detail
 
         const float inGain = 0.32f;
         const float outGain = 0.55f;
+        Biquad outHpL, outHpR;
+        outHpL.set (FilterType::Highpass, sr, 110.0, 0.7);
+        outHpR.set (FilterType::Highpass, sr, 110.0, 0.7);
+        OnePole outLpL, outLpR;
+        outLpL.setFreq (sr, 5200.0 + 8200.0 * tone);
+        outLpR.setFreq (sr, 5200.0 + 8200.0 * tone);
 
         for (std::size_t i = 0; i < outLen; ++i)
         {
@@ -497,8 +547,8 @@ namespace detail
                 l.buf[l.write] = feed + l.damp.process (v[k] * norm) * l.feedback;
                 l.write = (l.write + 1) % l.buf.size();
             }
-            result[0][i] = outL * outGain * 0.42f;
-            result[1][i] = outR * outGain * 0.42f;
+            result[0][i] = outLpL.process (outHpL.process (outL)) * outGain * 0.42f;
+            result[1][i] = outLpR.process (outHpR.process (outR)) * outGain * 0.42f;
         }
         return result;
     }
@@ -527,8 +577,8 @@ namespace detail
         Biquad hp[2];
         for (int c = 0; c < 2; ++c)
         {
-            lp[c].setFreq (sr, 1600.0 + 7500.0 * tone);
-            hp[c].set (FilterType::Highpass, sr, 180.0, 0.7);
+            lp[c].setFreq (sr, 1400.0 + 3600.0 * tone); // techo 5 kHz
+            hp[c].set (FilterType::Highpass, sr, 300.0, 0.7);
         }
 
         // Envolvente del dry para el ducking (ataque rapido, release musical).
@@ -569,7 +619,7 @@ namespace detail
     inline std::array<std::vector<float>, 2> pitchShift (
         const std::array<std::vector<float>, 2>& seg, double ratio)
     {
-        if (ratio >= 0.995 || ratio <= 0.05)
+        if ((ratio > 0.995 && ratio < 1.005) || ratio <= 0.05 || ratio > 4.0)
             return seg;
 
         const int grain = 2048, synHop = 512, overlap = grain - synHop, tol = 512;
@@ -699,50 +749,195 @@ namespace detail
         {
             case Effect::Swell:
             {
-                // Reverb invertida estilo Feid: se invierte la frase, se
-                // reverbera densa, se vuelve a invertir y el resultado
-                // CRECE desembocando justo en el ataque de la palabra.
-                const std::size_t swellLen = (std::size_t) (sr * swellBeats (p0) * beat);
-                auto rev = seg;
+                // SWELL V4 prolijo (reverse reverb de estudio):
+                // fuente = SOLO la primera palabra/silaba de la zona,
+                // de-essed, invertida -> reverb plate/hall 100% wet con
+                // decay ~2x el largo audible -> re-invertida. El pico
+                // termina "gap" ms ANTES del ataque (consonante limpia),
+                // HPF 250 Hz, low-pass que abre al crecer, nivel por
+                // debajo de la palabra seca y ducking si hay voz sonando.
+                const double swellSec = swellBeats (p0) * beat;
+                const std::size_t swellLen = std::max<std::size_t> (
+                    256, (std::size_t) (sr * swellSec));
+                const std::size_t gapLen = (std::size_t) (sr * swellGapSeconds (p2));
+
+                // --- Fuente: primera palabra (max 0.6 s, corta al caer
+                // la energia; salta el silencio inicial).
+                const std::size_t frameLen = std::max<std::size_t> (64, (std::size_t) (sr * 0.010));
+                const std::size_t maxWord = std::min (segLen, (std::size_t) (sr * 0.60));
+                auto frameRms = [&] (std::size_t from)
+                {
+                    double sum = 0.0;
+                    const std::size_t to = std::min (segLen, from + frameLen);
+                    for (std::size_t i = from; i < to; ++i)
+                    {
+                        const double m = 0.5 * (seg[0][i] + seg[1][i]);
+                        sum += m * m;
+                    }
+                    return std::sqrt (sum / (double) std::max<std::size_t> (1, to - from));
+                };
+                double peakFrameRms = 0.0;
+                for (std::size_t f = 0; f < maxWord; f += frameLen)
+                    peakFrameRms = std::max (peakFrameRms, frameRms (f));
+                std::size_t wordStart = 0;
+                while (wordStart + frameLen < maxWord
+                       && frameRms (wordStart) < 0.10 * peakFrameRms)
+                    wordStart += frameLen;
+                std::size_t wordEnd = std::min (maxWord, wordStart + (std::size_t) (sr * 0.12));
+                int quietFrames = 0;
+                for (std::size_t f = wordEnd; f < maxWord; f += frameLen)
+                {
+                    wordEnd = std::min (maxWord, f + frameLen);
+                    quietFrames = frameRms (f) < 0.22 * peakFrameRms
+                                      ? quietFrames + 1 : 0;
+                    if (quietFrames >= 3)
+                        break;
+                }
+                const std::size_t wordLen = std::max<std::size_t> (256, wordEnd - wordStart);
+                std::array<std::vector<float>, 2> word;
+                float wordPeak = 0.0f;
+                double wordRmsSum = 0.0;
+                for (int c = 0; c < 2; ++c)
+                {
+                    word[(std::size_t) c].assign (
+                        seg[(std::size_t) c].begin() + (long) wordStart,
+                        seg[(std::size_t) c].begin() + (long) (wordStart + wordLen));
+                    // De-ess de la fuente + HPF: la sibilancia invertida
+                    // suena a ruido; la palabra limpia suena a cristal.
+                    Biquad deess1, deess2, hp;
+                    deess1.set (FilterType::Peaking, sr, 6800.0, 0.9, -7.0);
+                    deess2.set (FilterType::Peaking, sr, 9500.0, 1.1, -4.0);
+                    hp.set (FilterType::Highpass, sr, 250.0, 0.7);
+                    const std::size_t tailFade = std::min<std::size_t> (
+                        (std::size_t) (sr * 0.030), wordLen / 3);
+                    for (std::size_t i = 0; i < wordLen; ++i)
+                    {
+                        float v = hp.process (deess2.process (
+                            deess1.process (word[(std::size_t) c][i])));
+                        if (tailFade > 0 && i + tailFade >= wordLen)
+                            v *= 0.5f + 0.5f * std::cos ((float) kPi
+                                  * (float) (i + tailFade - wordLen) / (float) tailFade);
+                        word[(std::size_t) c][i] = v;
+                        wordPeak = std::max (wordPeak, std::abs (v));
+                        wordRmsSum += (double) v * v;
+                    }
+                }
+                wordPeak = std::max (0.05f, wordPeak);
+                const double wordRms = std::sqrt (wordRmsSum / (2.0 * (double) wordLen));
+
+                // --- Invertir, reverberar denso, re-invertir.
+                auto rev = word;
                 for (auto& c : rev) std::reverse (c.begin(), c.end());
-                auto wetRev = fdnReverb (rev, sr, 0.45f + 0.45f * p0, p1, 0.0, 1.2);
-                for (auto& c : wetRev) std::reverse (c.begin(), c.end());
-                // El final del wet invertido es el ataque: tomamos los
-                // ultimos swellLen samples y los ubicamos antes de la zona.
+                const float fdnSize = 0.62f + 0.34f * (float) std::min (1.0, swellSec / 4.0);
+                auto wetRev = fdnReverb (rev, sr, fdnSize, 0.35f + 0.55f * p1,
+                                         0.0, swellSec + 0.35);
+                // SOLO la cola de reverb (desde que la reverb ya se
+                // construyo sobre el ataque invertido), invertida: crece
+                // y el pico queda AL FINAL, justo antes del gap. Incluir
+                // la palabra invertida seca dejaba el pico una palabra
+                // antes del ataque y despues decaia: eso sonaba mal.
+                const std::size_t tailStart = (std::size_t) (wordLen * 0.75);
+                std::array<std::vector<float>, 2> tail;
+                for (int c = 0; c < 2; ++c)
+                {
+                    tail[(std::size_t) c].assign (
+                        wetRev[(std::size_t) c].begin() + (long) tailStart,
+                        wetRev[(std::size_t) c].end());
+                    std::reverse (tail[(std::size_t) c].begin(),
+                                  tail[(std::size_t) c].end());
+                }
+                wetRev = std::move (tail);
                 const std::size_t wetLen = wetRev[0].size();
                 const std::size_t take = std::min (swellLen, wetLen);
-                const float segPeak = std::max (0.05f, peakOf (seg));
+                const std::size_t wetFrom = wetLen - take;
+
+                // --- Nivel: pico ~8 dB bajo la palabra a MIX 50%
+                // (V3 normalizaba AL pico de la voz: tosco). Tambien
+                // tope por RMS para que no tape aunque la palabra sea
+                // muy dinamica.
                 float swellPeak = 0.0f;
+                double swellRmsSum = 0.0;
+                const std::size_t lastQuarter = wetLen - std::max<std::size_t> (1, take / 4);
                 for (int c = 0; c < 2; ++c)
-                    for (std::size_t i = wetLen - take; i < wetLen; ++i)
+                    for (std::size_t i = wetFrom; i < wetLen; ++i)
+                    {
                         swellPeak = std::max (swellPeak, std::abs (wetRev[(std::size_t) c][i]));
-                const float normGain = swellPeak > 0.001f
-                    ? std::min (3.0f, segPeak * 1.15f / swellPeak) : 1.0f;
-                const double curve = 1.1 + 1.9 * p2; // crecimiento
-                const long startPos = (long) outS - (long) take;
+                        if (i >= lastQuarter)
+                            swellRmsSum += (double) wetRev[(std::size_t) c][i]
+                                           * wetRev[(std::size_t) c][i];
+                    }
+                const double swellEndRms = std::sqrt (
+                    swellRmsSum / (2.0 * (double) std::max<std::size_t> (1, take / 4)));
+                float normGain = 1.0f;
+                if (swellPeak > 0.0001f)
+                    normGain = std::min (normGain,
+                        wordPeak * 0.80f * mix / swellPeak);
+                if (swellEndRms > 0.0001 && wordRms > 0.0001)
+                    normGain = std::min (normGain, (float) (
+                        wordRms * 2.0 * (double) mix / swellEndRms));
+                normGain = std::min (normGain, 4.0f);
+
+                // --- Ubicar: termina gapLen antes del ataque.
+                const long endPos = (long) outS - (long) gapLen;
+                const long startPos = endPos - (long) take;
+                const double lpStart = 1100.0 + 2800.0 * p1;  // oscuro al nacer
+                const double lpEnd   = 4600.0 + 6400.0 * p1;  // brilla al crecer
+                OnePole lp[2];
+                Biquad hpOut[2];
                 for (int c = 0; c < 2; ++c)
-                    for (std::size_t i = 0; i < take; ++i)
+                    hpOut[c].set (FilterType::Highpass, sr, 250.0, 0.7);
+                const std::size_t fadeIn = std::max<std::size_t> (1, (std::size_t) (sr * 0.015));
+                const std::size_t fadeOut = std::max<std::size_t> (1, (std::size_t) (sr * 0.005));
+                float duckEnv = 0.0f;
+                const float duckAttack = (float) (1.0 - std::exp (-1.0 / (0.005 * sr)));
+                const float duckRelease = (float) (1.0 - std::exp (-1.0 / (0.16 * sr)));
+                for (std::size_t i = 0; i < take; ++i)
+                {
+                    const double t = (double) i / (double) take;
+                    // Crecimiento exponencial suave, sin bombeo.
+                    float env = (float) ((std::exp (2.3 * t) - 1.0)
+                                         / (std::exp (2.3) - 1.0));
+                    if (i < fadeIn)
+                        env *= 0.5f - 0.5f * std::cos ((float) kPi * (float) i / (float) fadeIn);
+                    if (i + fadeOut >= take)
+                        env *= 0.5f + 0.5f * std::cos ((float) kPi
+                               * (float) (i + fadeOut - take) / (float) fadeOut);
+                    if ((i & 31) == 0)
                     {
-                        const long pos = startPos + (long) i;
-                        if (pos < 0 || pos >= (long) out.length())
-                            continue;
-                        const double t = (double) i / (double) take;
-                        const float env = (float) std::pow (t, curve)
-                                          * (float) std::sin (0.5 * kPi * std::min (1.0, t * 6.0));
+                        const double freq = std::exp (lerp ((float) std::log (lpStart),
+                                                            (float) std::log (lpEnd),
+                                                            (float) std::pow (t, 1.3)));
+                        lp[0].setFreq (sr, freq);
+                        lp[1].setFreq (sr, freq);
+                    }
+                    // Ducking: si la voz seca suena en el pre-roll, el
+                    // swell se agacha unos dB y florece en el hueco.
+                    const long srcPos = (long) s - (long) gapLen
+                                        - (long) take + (long) i;
+                    const float dryNow = (srcPos >= 0 && srcPos < (long) src.length())
+                        ? std::max (std::abs (src.ch[0][(std::size_t) srcPos]),
+                                    std::abs (src.ch[1][(std::size_t) srcPos]))
+                        : 0.0f;
+                    duckEnv += (dryNow > duckEnv ? duckAttack : duckRelease)
+                               * (dryNow - duckEnv);
+                    const float duck = 1.0f - 0.38f * std::min (1.0f, duckEnv * 2.2f);
+
+                    float v[2];
+                    for (int c = 0; c < 2; ++c)
+                        v[c] = lp[c].process (hpOut[c].process (
+                            wetRev[(std::size_t) c][wetFrom + i]));
+                    // Ancho controlado, mono-compatible (side al 80%).
+                    const float mid = 0.5f * (v[0] + v[1]);
+                    const float side = 0.4f * (v[0] - v[1]);
+                    v[0] = mid + side;
+                    v[1] = mid - side;
+                    const long pos = startPos + (long) i;
+                    if (pos < 0 || pos >= (long) out.length())
+                        continue;
+                    for (int c = 0; c < 2; ++c)
                         out.ch[(std::size_t) c][(std::size_t) pos] +=
-                            wetRev[(std::size_t) c][wetLen - take + i]
-                            * normGain * env * mix;
-                    }
-                // Solape corto sobre el ataque para que no haya costura.
-                const std::size_t overlap = std::min<std::size_t> ((std::size_t) (sr * 0.05), segLen);
-                for (int c = 0; c < 2; ++c)
-                    for (std::size_t i = 0; i < overlap; ++i)
-                    {
-                        const float g = 1.0f - (float) i / (float) overlap;
-                        out.ch[(std::size_t) c][outS + i] +=
-                            wetRev[(std::size_t) c][wetLen - 1 - i]
-                            * normGain * g * g * mix * 0.7f;
-                    }
+                            softClip (v[c] * normGain * env * duck, 1.12f);
+                }
                 break;
             }
             case Effect::Reverse:
@@ -1003,8 +1198,9 @@ namespace detail
                     {
                         float v = seg[(std::size_t) c][i];
                         v = bp2.process (bp1.process (lp.process (hp.process (v))));
-                        v = softClip (v, 1.4f + 3.2f * p0);
-                        w[i] = v * 1.05f;
+                        // Saturacion paralela: cuerpo sin perder palabra.
+                        w[i] = (0.72f * softClip (v, 1.4f + 3.2f * p0)
+                                + 0.28f * v) * 1.05f;
                     }
                 }
                 replace (wet);
@@ -1063,7 +1259,9 @@ namespace detail
                             held = std::round ((filteredIn + dither) * (float) levels)
                                    / (float) levels;
                         }
-                        w[i] = tone.process (held) * 1.08f;
+                        // Paralelo: un poco de seco mantiene la diccion.
+                        w[i] = (0.78f * tone.process (held)
+                                + 0.22f * filteredIn) * 1.08f;
                     }
                 }
                 replace (wet);
@@ -1104,6 +1302,56 @@ namespace detail
                 addWet (wet, 0.95f * mix);
                 break;
             }
+            case Effect::Octave:
+            {
+                // Capa de octava paralela: abajo = peso, arriba = aire.
+                // La voz seca queda intacta; la capa suma por debajo.
+                auto makeLayer = [&] (double ratio, bool down)
+                {
+                    auto layer = pitchShift (seg, ratio);
+                    for (int c = 0; c < 2; ++c)
+                    {
+                        Biquad hp, lp, deess;
+                        hp.set (FilterType::Highpass, sr, down ? 55.0 : 320.0, 0.7);
+                        lp.set (FilterType::Lowpass, sr,
+                                down ? 1600.0 + 2600.0 * p1 : 6500.0 + 6500.0 * p1, 0.7);
+                        deess.set (FilterType::Peaking, sr, 6800.0, 0.9, down ? 0.0 : -6.0);
+                        for (std::size_t i = 0; i < segLen; ++i)
+                        {
+                            float v = lp.process (hp.process (
+                                deess.process (layer[(std::size_t) c][i])));
+                            if (down)
+                                v = softClip (v, 1.5f) * 0.9f; // peso con armonicos
+                            layer[(std::size_t) c][i] =
+                                v * edgeGain (i, segLen, fade);
+                        }
+                    }
+                    // Ancho (p2): side de la capa, mono-compatible.
+                    const float sideGain = 0.35f + 0.85f * p2;
+                    for (std::size_t i = 0; i < segLen; ++i)
+                    {
+                        const float mid = 0.5f * (layer[0][i] + layer[1][i]);
+                        const float side = 0.5f * (layer[0][i] - layer[1][i]) * sideGain;
+                        layer[0][i] = mid + side;
+                        layer[1][i] = mid - side;
+                    }
+                    return layer;
+                };
+                if (p0 < 0.34f)
+                {
+                    addWet (makeLayer (0.5, true), 0.85f * mix);
+                }
+                else if (p0 < 0.67f)
+                {
+                    addWet (makeLayer (2.0, false), 0.55f * mix);
+                }
+                else
+                {
+                    addWet (makeLayer (0.5, true), 0.70f * mix);
+                    addWet (makeLayer (2.0, false), 0.42f * mix);
+                }
+                break;
+            }
         }
     }
 } // namespace detail
@@ -1142,6 +1390,14 @@ inline StereoBuffer renderRegions (const StereoBuffer& src,
     for (const auto& r : regions)
         detail::applyRegion (out, src, r, bpm, pad);
 
+    // Limitador suave de techo: nada clipea al sumar colas, y por
+    // debajo de 0.95 no toca nada (la voz mezclada queda intacta).
+    // Va ANTES de restar el dry para que el delta sea exacto.
+    for (auto& c : out.ch)
+        for (auto& v : c)
+            if (std::abs (v) > 0.95f)
+                v = std::copysign (0.95f + 0.045f * std::tanh ((std::abs (v) - 0.95f) * 6.0f), v);
+
     if (fxOnly)
     {
         for (int c = 0; c < 2; ++c)
@@ -1152,13 +1408,6 @@ inline StereoBuffer renderRegions (const StereoBuffer& src,
                 out.ch[(std::size_t) c][i] -= dry;
             }
     }
-
-    // Limitador suave de techo: nada clipea al sumar colas, y por
-    // debajo de 0.95 no toca nada (la voz mezclada queda intacta).
-    for (auto& c : out.ch)
-        for (auto& v : c)
-            if (std::abs (v) > 0.95f)
-                v = std::copysign (0.95f + 0.045f * std::tanh ((std::abs (v) - 0.95f) * 6.0f), v);
 
     return out;
 }

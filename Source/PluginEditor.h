@@ -4,10 +4,10 @@
 #include <juce_audio_formats/juce_audio_formats.h>
 #include "PluginProcessor.h"
 
-// Editor V3: negro premium analogico que brilla, un color por efecto,
-// 14 tarjetas en 2 filas, 4 knobs por efecto (mix + 3 parametros con
-// ajuste recordado), pincel y goma con deshacer, y carga directa de
-// audio arrastrando un archivo sobre la ventana.
+// Editor V4: la onda pintable es la firma visual (centro absoluto,
+// gradiente de energia, cristal luminoso), zoom de precision con
+// snap, monitor MIX/DELTA/ORIGINAL, presets, medidores y 15 tarjetas.
+// Negro premium analogico que brilla, un color por efecto.
 // Todo dibujado con juce::Graphics, sin imagenes externas.
 class TrazoEditor final : public juce::AudioProcessorEditor,
                           public juce::DragAndDropContainer,
@@ -71,25 +71,50 @@ private:
         std::function<juce::Colour (trazo::Effect)> colourFor;
 
         Tool tool = Tool::Brush;
+        // Snap al pintar/borrar: 0=off, 1=compas, 2=tiempo, 3=16avo.
+        int snapMode = 3;
+        float glowPhase = 0.0f;
         void setSnapshot (const trazo::StereoBuffer& buffer, double bpm,
                           double startPpq, int timeSigNumerator);
         void setRegions (const std::vector<trazo::Region>& newRegions, int selectedIndex);
         void setCurrentEffect (trazo::Effect e) { currentEffect = e; }
         void setPlayhead (double offsetSeconds);
         double duration() const { return durationSeconds; }
+        // Zoom horizontal: factor >1 acerca, centrado en un tiempo.
+        void zoomBy (double factor, double centreSeconds);
+        void zoomFit();
+        bool isZoomed() const { return viewDuration > 0.0; }
+        double viewSeconds() const
+        {
+            return viewDuration > 0.0 ? viewDuration : durationSeconds;
+        }
 
         void paint (juce::Graphics&) override;
         void mouseDown (const juce::MouseEvent&) override;
         void mouseDrag (const juce::MouseEvent&) override;
         void mouseUp (const juce::MouseEvent&) override;
+        void mouseWheelMove (const juce::MouseEvent&,
+                             const juce::MouseWheelDetails&) override;
+        void mouseDoubleClick (const juce::MouseEvent&) override;
 
     private:
         double xToSeconds (int x) const;
         float secondsToX (double seconds) const;
+        double snapSeconds (double seconds) const;
+        void clampView();
         juce::Rectangle<float> waveArea() const;
+        juce::Rectangle<float> rulerArea() const;
+        juce::Rectangle<float> scrollArea() const;
         bool erasingNow (const juce::MouseEvent&) const;
 
-        std::vector<float> peaks;
+        std::vector<float> peaks;      // picos cada 1 ms: zoom preciso
+        double peaksPerSecond = 1000.0;
+        double viewStart = 0.0;        // segundos visibles desde aca
+        double viewDuration = 0.0;     // 0 = todo (fit)
+        bool panning = false;
+        bool scrolling = false;
+        double panStartView = 0.0;
+        int panStartX = 0;
         double durationSeconds = 0.0;
         double bpm = 0.0;
         double startPpq = 0.0;
@@ -134,6 +159,9 @@ private:
     void loadAudioFile (const juce::File&);
     void chooseAudioFile();
     void nudgeAlignment (double beats);
+    void setMonitorMode (TrazoProcessor::MonitorMode);
+    void applyPreset (int presetIndex);
+    void updateSnapButton();
     static juce::Colour colourForEffect (trazo::Effect);
 
     TrazoProcessor& processor;
@@ -154,6 +182,14 @@ private:
     juce::TextButton alignBeatDown { "- tiempo" };
     juce::TextButton alignBeatUp { "+ tiempo" };
     juce::TextButton alignBarUp { "+ compas" };
+    juce::TextButton mixButton { "MIX" };
+    juce::TextButton deltaButton { "DELTA" };
+    juce::TextButton originalButton { "ORIGINAL" };
+    juce::TextButton zoomOutButton { "-" };
+    juce::TextButton zoomInButton { "+" };
+    juce::TextButton zoomFitButton { "Fit" };
+    juce::TextButton snapButton { "Snap 1/16" };
+    juce::ComboBox presetBox;
     DragClipButton dragClip, dragFx;
 
     trazo::Effect currentEffect = trazo::Effect::Swell;
@@ -167,7 +203,8 @@ private:
 
     std::vector<std::vector<trazo::Region>> undoStack, redoStack;
 
-    juce::Rectangle<int> headerBounds, bottomPanelBounds;
+    juce::Rectangle<int> headerBounds, bottomPanelBounds, toolbarBounds,
+        meterBounds;
     juce::String statusText, lastBpmText, lastAlignText;
     juce::Colour statusColour;
     juce::Image grainImage;

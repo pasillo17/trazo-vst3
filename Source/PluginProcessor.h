@@ -10,7 +10,7 @@
 #include <thread>
 #include <vector>
 
-// TRAZO V3: sin arrastrar clips, ajustes por efecto y carga de audio.
+// TRAZO V4: swell prolijo, zoom, delta y sonido casi final.
 // 1) Primera pasada: el DAW reproduce y TRAZO captura la voz con la posicion
 //    exacta del proyecto (samples + PPQ + BPM).
 // 2) El usuario pinta zonas de efecto sobre la onda capturada.
@@ -86,10 +86,26 @@ public:
     void setRegions (std::vector<trazo::Region> newRegions);
     void requestRender();
 
+    // ---- Monitor MIX / DELTA / ORIGINAL (V4) ----
+    // DELTA = solo lo que los efectos agregan (render - dry exacto,
+    // incluido el pre-roll del swell y las colas). Cambia en vivo con
+    // crossfade corto y no afecta la exportacion.
+    enum class MonitorMode { Mix = 0, Delta = 1, Original = 2 };
+    void setMonitorMode (MonitorMode mode) { monitorMode.store ((int) mode); }
+    MonitorMode getMonitorMode() const
+    {
+        return (MonitorMode) juce::jlimit (0, 2, monitorMode.load());
+    }
+    // Niveles para los medidores de la UI (pico con caida suave).
+    float getInputLevel() const { return inputLevel.load(); }
+    float getOutputLevel() const { return outputLevel.load(); }
+    float getDeltaLevel() const { return deltaLevel.load(); }
+
 private:
     struct RenderedClip
     {
         trazo::StereoBuffer audio;          // dry + efectos + colas
+        trazo::StereoBuffer delta;          // solo lo agregado (audio - dry)
         juce::int64 startSample = -1;       // posicion en el proyecto
     };
 
@@ -124,7 +140,13 @@ private:
     // Solo hilo de audio:
     juce::int64 expectedNextPosition = -1;
     bool wasPlaying = false;
-    float wetGain = 0.0f;
+    float wetGain = 0.0f;    // ganancia del render (MIX)
+    float deltaGain = 0.0f;  // ganancia del delta
+    float dryGain = 1.0f;    // ganancia del original
+    std::atomic<int> monitorMode { 0 };
+    std::atomic<float> inputLevel { 0.0f };
+    std::atomic<float> outputLevel { 0.0f };
+    std::atomic<float> deltaLevel { 0.0f };
     std::shared_ptr<const RenderedClip> audioClipCache;
     double currentSampleRate = 44100.0;
 

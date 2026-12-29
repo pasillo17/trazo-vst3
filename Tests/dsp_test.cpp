@@ -1,7 +1,8 @@
-// Prueba del motor DSP V3 sin JUCE: renderiza los 14 efectos sobre una
+// Prueba del motor DSP V4 sin JUCE: renderiza los 15 efectos sobre una
 // voz sintetica y verifica niveles, ausencia de clipping, valores
-// validos, que cada efecto realmente cambia el audio, colas, pre-roll
-// del swell, export solo-FX y la goma (eraseRange).
+// validos, que cada efecto realmente cambia el audio, colas, swell
+// prolijo V4 (crecimiento, pico antes del gap, HPF), delta exacto,
+// export solo-FX y la goma (eraseRange).
 // Compilar: g++ -std=c++17 -O2 -I../Source dsp_test.cpp -o dsp_test && ./dsp_test
 
 #include "TrazoDSP.h"
@@ -108,13 +109,102 @@ int main()
     {
         trazo::Region r;
         r.effect = trazo::Effect::Swell; r.start = 0.2; r.end = 1.0; r.mix = 0.9f;
-        r.params = { 0.9f, 0.55f, 0.6f }; // 1 compas a 120 BPM = 2 s
+        r.params = { 0.9f, 0.55f, 0.375f }; // 2 compases a 120 BPM = 4 s, gap 30 ms
         const double pre = trazo::renderPreRollSeconds ({ r }, 120.0);
         const auto out = trazo::renderRegions (src, { r }, 120.0);
         const std::size_t pad = (std::size_t) (pre * sr);
         const double swellRms = rms (out.ch[0], pad - (std::size_t) (0.4 * sr), pad);
         std::printf ("SWELL preRoll=%.2fs rmsAntes=%.4f\n", pre, swellRms);
-        if (pre < 1.5 || swellRms < 0.004) ++failures;
+        if (pre < 3.0 || swellRms < 0.002) ++failures;
+    }
+
+    // SWELL V4 prolijo: crece hacia el ataque, pico justo antes del
+    // gap, silencio en el gap, sin graves embarrados y nivel bajo la
+    // palabra seca. Voz con palabra en 2.0 s, swell de 1 compas (2 s).
+    {
+        trazo::Region r;
+        r.effect = trazo::Effect::Swell; r.start = 2.0; r.end = 2.8;
+        r.mix = 0.5f;
+        r.params = { 0.62f, 0.55f, 0.375f }; // 1 compas, gap 30 ms
+        const auto fx = trazo::renderRegions (src, { r }, 120.0, true);
+        const std::size_t pad = (std::size_t) std::ceil (
+            trazo::renderPreRollSeconds ({ r }, 120.0) * sr);
+        const std::size_t attack = pad + (std::size_t) (2.0 * sr);
+        const std::size_t gapLen = (std::size_t) (0.030 * sr);
+        const std::size_t swellEnd = attack - gapLen;
+        const std::size_t swellStart = swellEnd > (std::size_t) (2.0 * sr)
+            ? swellEnd - (std::size_t) (2.0 * sr) : 0;
+        const double firstQuarter = rms (fx.ch[0], swellStart,
+                                         swellStart + (std::size_t) (0.5 * sr));
+        const double lastQuarter = rms (fx.ch[0], swellEnd - (std::size_t) (0.5 * sr),
+                                        swellEnd);
+        // Pico dentro de los ultimos 60 ms antes del gap.
+        std::size_t peakPos = swellStart;
+        float swellPeak = 0.0f;
+        for (std::size_t i = swellStart; i < swellEnd; ++i)
+            if (std::abs (fx.ch[0][i]) > swellPeak)
+            {
+                swellPeak = std::abs (fx.ch[0][i]);
+                peakPos = i;
+            }
+        const double peakBeforeGapMs = (double) (swellEnd - peakPos) / sr * 1000.0;
+        const double gapRms = rms (fx.ch[0], swellEnd, attack);
+        // Palabra seca: pico en la zona.
+        float wordPeak = 0.0f;
+        for (std::size_t i = (std::size_t) (2.0 * sr);
+             i < (std::size_t) (2.8 * sr); ++i)
+            wordPeak = std::max (wordPeak, std::abs (src.ch[0][i]));
+        // HPF: energia bajo 150 Hz del swell (promedio movil largo).
+        double lowSum = 0.0, totalSum = 0.0;
+        const std::size_t win = (std::size_t) (sr / 150.0);
+        double moving = 0.0;
+        for (std::size_t i = swellStart; i < swellEnd; ++i)
+        {
+            moving += fx.ch[0][i];
+            if (i >= swellStart + win)
+                moving -= fx.ch[0][i - win];
+            const double low = moving / (double) win;
+            lowSum += low * low;
+            totalSum += (double) fx.ch[0][i] * fx.ch[0][i];
+        }
+        const double lowRatio = totalSum > 0.0 ? lowSum / totalSum : 0.0;
+        std::printf ("SWELL-V4 crece %.4f->%.4f pico %.0fms antes del gap "
+                     "gapRMS=%.5f picoSwell=%.3f picoPalabra=%.3f graves=%.3f\n",
+                     firstQuarter, lastQuarter, peakBeforeGapMs, gapRms,
+                     swellPeak, wordPeak, lowRatio);
+        if (lastQuarter < firstQuarter * 2.5) ++failures;      // crece claro
+        if (peakBeforeGapMs > 60.0) ++failures;                 // pico al final
+        if (gapRms > 0.002) ++failures;                         // gap limpio
+        if (swellPeak > wordPeak * 0.62f) ++failures;           // bajo la palabra
+        if (swellPeak < wordPeak * 0.12f) ++failures;           // pero audible
+        if (lowRatio > 0.10) ++failures;                        // HPF efectivo
+    }
+
+    // DELTA exacto: fxOnly == render - dry alineado, sample a sample
+    // (salvo el limitador, que aca no deberia actuar).
+    {
+        std::vector<trazo::Region> regions;
+        trazo::Region a; a.effect = trazo::Effect::Swell;
+        a.start = 2.0; a.end = 2.8; a.mix = 0.65f;
+        a.params = trazo::defaultSettings (a.effect).params;
+        trazo::Region b; b.effect = trazo::Effect::Throw;
+        b.start = 3.0; b.end = 3.6; b.mix = 0.7f;
+        b.params = trazo::defaultSettings (b.effect).params;
+        regions = { a, b };
+        const auto full = trazo::renderRegions (src, regions, 120.0, false);
+        const auto delta = trazo::renderRegions (src, regions, 120.0, true);
+        const std::size_t pad = (std::size_t) std::ceil (
+            trazo::renderPreRollSeconds (regions, 120.0) * sr);
+        double maxErr = 0.0;
+        for (std::size_t i = 0; i < full.length(); ++i)
+        {
+            const float dry = (i >= pad && i - pad < src.length())
+                                  ? src.ch[0][i - pad] : 0.0f;
+            maxErr = std::max (maxErr,
+                (double) std::abs (delta.ch[0][i] - (full.ch[0][i] - dry)));
+        }
+        std::printf ("DELTA error max=%.6f\n", maxErr);
+        if (maxErr > 0.02) ++failures;
     }
 
     // Export solo FX: silencio donde no hay efecto ni cola.
@@ -153,7 +243,7 @@ int main()
         if (! gone.empty()) ++failures;
     }
 
-    // Los 14 juntos, como una sesion real cargada.
+    // Los 15 juntos, como una sesion real cargada.
     {
         std::vector<trazo::Region> regions;
         for (int i = 0; i < trazo::kNumEffects; ++i)
