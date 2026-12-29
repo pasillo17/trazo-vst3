@@ -1,6 +1,6 @@
 #include "PluginEditor.h"
 
-// FACON V10 (GAUCHO PLUGINS) - HECHO EN ARGENTINA.
+// FACON V13 (GAUCHO PLUGINS) - HECHO EN ARGENTINA.
 // Piel "Gauchesco Minimalista": paleta y proporciones exactas del
 // CSS de Alejo, traducidas a tokens en GauchoLookAndFeel.h.
 // Quebracho en los laterales, ambar calido, perillas hueso,
@@ -148,6 +148,25 @@ namespace
                     const float bh = h * heights[i];
                     g.fillRoundedRectangle (x + w * (0.08f + 0.25f * (float) i),
                                             midY - bh * 0.5f, 3.4f, bh, 1.7f);
+                }
+                break;
+            }
+            case trazo::Effect::Delay2:
+            {
+                // Doble eco: dos filas de barras desfasadas, la
+                // segunda capa repite entre los ecos de la primera.
+                const float heights[3] = { 0.62f, 0.44f, 0.28f };
+                for (int i = 0; i < 3; ++i)
+                {
+                    const float bh = h * heights[i];
+                    g.setColour (colour.withAlpha (1.0f - 0.25f * (float) i));
+                    g.fillRoundedRectangle (x + w * (0.04f + 0.30f * (float) i),
+                                            midY - h * 0.34f - bh * 0.5f,
+                                            3.4f, bh, 1.7f);
+                    g.setColour (colour.withAlpha (0.75f - 0.22f * (float) i));
+                    g.fillRoundedRectangle (x + w * (0.19f + 0.30f * (float) i),
+                                            midY + h * 0.34f - bh * 0.5f,
+                                            3.4f, bh, 1.7f);
                 }
                 break;
             }
@@ -324,8 +343,8 @@ namespace
             return "FEEDBACK: cuantas repeticiones; al 90% el loop "
                    "satura suave y no se descontrola.";
         if (trazo::isSwellEffect (effect) && param == 3)
-            return "VOLUMEN del swell: -12 a +12 dB sobre el nivel "
-                   "nuevo, mas presente que antes.";
+            return "VOLUMEN del swell: -12 a +8 dB sobre el nivel "
+                   "nuevo, mas presente sin tapar la palabra.";
         if (trazo::isSwellEffect (effect) && param == 1)
             return "BRILLO: cuanto abre el filtro al crecer; mas "
                    "brillo, mas cristal antes del ataque.";
@@ -338,11 +357,12 @@ namespace
     }
 }
 
-juce::Colour TrazoEditor::colourForEffect (trazo::Effect)
+juce::Colour TrazoEditor::colourForEffect (trazo::Effect e)
 {
-    // Sistema minimalista: un solo acento ambar para todos los
-    // efectos; la zona se distingue por su chip con nombre.
-    return gaucho::accentAmber;
+    // V11: cada efecto con su color joya apagado (tokens en
+    // GauchoLookAndFeel.h), claro a la vista en pildora, zona y
+    // panel, dentro del sistema carbon/ambar/hueso.
+    return gaucho::effectColour (e);
 }
 
 // ------------------------------------------------------------ EffectPill
@@ -353,23 +373,26 @@ void TrazoEditor::EffectPill::paint (juce::Graphics& g)
     const float radius = bounds.getHeight() * 0.5f;
     if (selected)
     {
-        g.setColour (gaucho::accentGlow.withAlpha (0.22f));
+        // Activa: llena del color del efecto, con su glow.
+        g.setColour (colour.withAlpha (0.28f));
         g.fillRoundedRectangle (bounds.expanded (2.0f), radius + 2.0f);
-        juce::ColourGradient grad (gaucho::accentAmber.brighter (0.08f),
+        juce::ColourGradient grad (colour.brighter (0.10f),
                                    bounds.getCentreX(), bounds.getY(),
-                                   gaucho::accentAmber.darker (0.08f),
+                                   colour.darker (0.10f),
                                    bounds.getCentreX(), bounds.getBottom(),
                                    false);
         g.setGradientFill (grad);
         g.fillRoundedRectangle (bounds, radius);
-        g.setColour (gaucho::accentAmberHot.withAlpha (0.7f));
+        g.setColour (colour.brighter (0.45f).withAlpha (0.85f));
         g.drawRoundedRectangle (bounds.reduced (0.5f), radius, 1.0f);
     }
     else
     {
-        g.setColour (isMouseOver() ? panel2 : gaucho::bgKnobWell);
+        // Inactiva: tinte y borde del color del efecto, icono en
+        // su color; se distingue sin leer el nombre.
+        g.setColour (colour.withAlpha (isMouseOver() ? 0.22f : 0.12f));
         g.fillRoundedRectangle (bounds, radius);
-        g.setColour (isMouseOver() ? gold.withAlpha (0.45f) : panelEdge);
+        g.setColour (colour.withAlpha (isMouseOver() ? 0.85f : 0.45f));
         g.drawRoundedRectangle (bounds.reduced (0.5f), radius, 1.0f);
     }
     const float iconH = std::min (22.0f, bounds.getHeight() * 0.58f);
@@ -459,6 +482,251 @@ void TrazoEditor::WaveformView::setRegions (
     regions = newRegions;
     selected = selectedIndex;
     invalidate();
+}
+
+
+void TrazoEditor::WaveformView::updateRegion (int index,
+                                              const trazo::Region& region)
+{
+    if (index < 0 || index >= (int) regions.size())
+        return;
+    regions[(std::size_t) index] = region;
+    invalidate(); // la cola se redibuja con los parametros nuevos
+}
+
+juce::Rectangle<int> TrazoEditor::WaveformView::swellStrip (int index) const
+{
+    if (index < 0 || index >= (int) regions.size()
+        || regions[(std::size_t) index].effect != trazo::Effect::Swell)
+        return {};
+    const auto v = trazo::swellVisual (regions[(std::size_t) index],
+                                       bpm, timeSigNumerator);
+    const int x1 = (int) std::floor (secondsToX (v.start)) - 8;
+    const int x2 = (int) std::ceil (secondsToX (v.attack)) + 8;
+    return { std::max (0, x1), 0,
+             std::max (1, std::min (getWidth(), x2) - std::max (0, x1)),
+             getHeight() };
+}
+
+void TrazoEditor::WaveformView::triggerSwellAnimation (int index)
+{
+    if (index < 0 || index >= (int) regions.size()
+        || regions[(std::size_t) index].effect != trazo::Effect::Swell)
+        return;
+    const auto now = juce::Time::getMillisecondCounter();
+    // Al girar un knob no reiniciar el barrido en cada tick.
+    if (index == swellAnimIndex && now - lastSwellAnimMs < 220)
+        return;
+    swellAnimIndex = index;
+    swellAnimStartMs = now;
+    lastSwellAnimMs = now;
+    repaint (swellStrip (index));
+}
+
+void TrazoEditor::WaveformView::tickSwellAnimation()
+{
+    if (swellAnimIndex < 0)
+        return;
+    const auto strip = swellStrip (swellAnimIndex);
+    if (juce::Time::getMillisecondCounter() - swellAnimStartMs > 850)
+        swellAnimIndex = -1; // una pasada y listo, sin loop molesto
+    repaint (strip); // solo la franja del swell, nunca la onda entera
+}
+
+// Cola fantasma del SWELL (V12): muestra DESDE DONDE viene el
+// crecimiento. Geometria y envolvente salen de trazo::swellVisual /
+// swellEnvelopeAt: la misma cuenta que el audio (inicio = ataque -
+// gap - largo en compases al BPM, pico justo antes del gap).
+// curvesOnly=false: relleno fantasma con gradiente (bajo la onda).
+// curvesOnly=true: curva de crecimiento + marcadores (sobre la onda).
+void TrazoEditor::WaveformView::drawSwellGhosts (juce::Graphics& g,
+                                                 juce::Rectangle<float> area,
+                                                 float midY, float halfH,
+                                                 bool curvesOnly)
+{
+    const auto colour = colourFor ? colourFor (trazo::Effect::Swell)
+                                  : gaucho::accentAmber;
+    for (std::size_t i = 0; i < regions.size(); ++i)
+    {
+        const auto& r = regions[i];
+        if (r.effect != trazo::Effect::Swell)
+            continue;
+        const auto v = trazo::swellVisual (r, bpm, timeSigNumerator);
+        const float xStart = secondsToX (v.start);
+        const float xPeak = secondsToX (v.peak);
+        const float xAttack = secondsToX (v.attack);
+        if (xAttack < area.getX() - 4.0f || xStart > area.getRight() + 4.0f)
+            continue;
+        const bool isSelected = (int) i == selected;
+        const int curve = trazo::swellCurveIndex (r.params[4]);
+        const double volumeDb = trazo::swellVolumeDb (r.params[3]);
+        // Altura de la curva segun volumen y mix: mas volumen, mas alta.
+        const float peakH = halfH * juce::jlimit (0.16f, 0.92f,
+            (0.30f + 0.52f * (float) ((volumeDb + 12.0) / 24.0))
+                * (0.55f + 0.45f * juce::jlimit (0.0f, 1.0f, r.mix)));
+        constexpr int kPoints = 72;
+        auto envAt = [&] (double t)
+        {
+            return trazo::swellEnvelopeAt (t, curve, v.lengthSec);
+        };
+        auto pointAt = [&] (double t, float sign)
+        {
+            return juce::Point<float> (
+                xStart + (xPeak - xStart) * (float) t,
+                midY + sign * envAt (t) * peakH);
+        };
+
+        if (! curvesOnly)
+        {
+            // Relleno fantasma: casi invisible al nacer, brillante
+            // al desembocar en la frase.
+            juce::Path ghost;
+            ghost.startNewSubPath (pointAt (0.0, -1.0f));
+            for (int k = 1; k <= kPoints; ++k)
+                ghost.lineTo (pointAt ((double) k / kPoints, -1.0f));
+            for (int k = kPoints; k >= 0; --k)
+                ghost.lineTo (pointAt ((double) k / kPoints, 1.0f));
+            ghost.closeSubPath();
+            juce::ColourGradient grad (
+                colour.withAlpha (isSelected ? 0.03f : 0.015f), xStart, midY,
+                colour.withAlpha (isSelected ? 0.34f : 0.16f), xPeak, midY,
+                false);
+            g.setGradientFill (grad);
+            g.fillPath (ghost);
+            // Donde falta aire (antes de la captura o hueco de la
+            // memoria) la cola va rayada y tenue: ahi no hay audio.
+            std::vector<std::pair<double, double>> missing;
+            if (v.start < 0.0)
+                missing.push_back ({ v.start, std::min (v.peak, 0.0) });
+            if (! coverage.empty())
+            {
+                double cursor = std::max (v.start, 0.0);
+                for (const auto& iv : coverage)
+                {
+                    if (iv.second <= cursor)
+                        continue;
+                    if (iv.first > cursor && cursor < v.peak)
+                        missing.push_back ({ cursor,
+                                             std::min (iv.first, v.peak) });
+                    cursor = std::max (cursor, iv.second);
+                    if (cursor >= v.peak)
+                        break;
+                }
+                if (cursor < v.peak)
+                    missing.push_back ({ cursor, v.peak });
+            }
+            for (const auto& m : missing)
+            {
+                const float mx1 = std::max (secondsToX (m.first), area.getX());
+                const float mx2 = std::min (secondsToX (m.second), area.getRight());
+                if (mx2 <= mx1)
+                    continue;
+                juce::Graphics::ScopedSaveState save (g);
+                g.reduceClipRegion (juce::Rectangle<int> (
+                    (int) mx1, (int) area.getY(),
+                    (int) std::ceil (mx2 - mx1), (int) area.getHeight()));
+                g.setColour (gaucho::woodLight.withAlpha (0.35f));
+                for (float hx = mx1 - area.getHeight();
+                     hx < mx2; hx += 7.0f)
+                    g.drawLine (hx, area.getBottom(),
+                                hx + area.getHeight(), area.getY(), 1.0f);
+            }
+            // Tick de nacimiento de la cola.
+            if (xStart >= area.getX() && xStart <= area.getRight())
+            {
+                g.setColour (colour.withAlpha (isSelected ? 0.8f : 0.45f));
+                g.fillRect (xStart - 0.5f, midY - 7.0f, 1.0f, 14.0f);
+            }
+            continue;
+        }
+
+        // Curva de crecimiento sobre la onda.
+        juce::Path curvePath;
+        curvePath.startNewSubPath (pointAt (0.0, -1.0f));
+        for (int k = 1; k <= kPoints; ++k)
+            curvePath.lineTo (pointAt ((double) k / kPoints, -1.0f));
+        const float brillo = juce::jlimit (0.0f, 1.0f, r.params[1]);
+        if (isSelected)
+        {
+            g.setColour (colour.withAlpha (0.16f + 0.14f * brillo));
+            g.strokePath (curvePath, juce::PathStrokeType (
+                4.5f, juce::PathStrokeType::curved,
+                juce::PathStrokeType::rounded));
+            g.setColour (gaucho::accentAmberHot.withAlpha (0.95f));
+            g.strokePath (curvePath, juce::PathStrokeType (
+                1.6f, juce::PathStrokeType::curved,
+                juce::PathStrokeType::rounded));
+        }
+        else
+        {
+            g.setColour (colour.withAlpha (0.38f));
+            g.strokePath (curvePath, juce::PathStrokeType (
+                1.1f, juce::PathStrokeType::curved,
+                juce::PathStrokeType::rounded));
+            continue; // marcadores solo en la seleccionada
+        }
+
+        // Marcadores: inicio, pico, gap y ataque.
+        auto diamond = [&] (juce::Point<float> c, float rad, bool filled)
+        {
+            juce::Path d;
+            d.startNewSubPath (c.x, c.y - rad);
+            d.lineTo (c.x + rad, c.y);
+            d.lineTo (c.x, c.y + rad);
+            d.lineTo (c.x - rad, c.y);
+            d.closeSubPath();
+            g.setColour (gaucho::accentAmberHot);
+            if (filled) g.fillPath (d);
+            else g.strokePath (d, juce::PathStrokeType (1.1f));
+        };
+        if (xStart >= area.getX() - 2.0f)
+            diamond ({ xStart, midY }, 4.0f, false);
+        diamond ({ xPeak, midY - peakH }, 4.5f, true);
+        // Ataque: linea + rombito con flecha de direccion.
+        g.setColour (gaucho::accentAmberHot.withAlpha (0.9f));
+        g.fillRect (xAttack - 0.75f, area.getY() + 4.0f, 1.5f,
+                    area.getHeight() - 8.0f);
+        juce::Path arrow;
+        arrow.startNewSubPath (xAttack - 9.0f, midY - 5.0f);
+        arrow.lineTo (xAttack - 2.0f, midY);
+        arrow.lineTo (xAttack - 9.0f, midY + 5.0f);
+        g.strokePath (arrow, juce::PathStrokeType (
+            1.6f, juce::PathStrokeType::curved,
+            juce::PathStrokeType::rounded));
+        // Gap: corchete entre el pico y el ataque.
+        const float gapY = area.getBottom() - 16.0f;
+        g.setColour (colour.withAlpha (0.85f));
+        g.drawLine (xPeak, gapY, xAttack, gapY, 1.0f);
+        g.drawLine (xPeak, gapY - 3.0f, xPeak, gapY + 3.0f, 1.0f);
+        g.drawLine (xAttack, gapY - 3.0f, xAttack, gapY + 3.0f, 1.0f);
+        if (xAttack - xPeak > 30.0f)
+        {
+            g.setFont (monoFont (8.5f));
+            g.drawText ("gap " + juce::String (
+                            juce::roundToInt (v.gapSec * 1000.0)) + " ms",
+                        (int) xPeak - 14, (int) gapY + 3, 64, 11,
+                        juce::Justification::centred, false);
+        }
+        // Etiqueta: desde donde viene y cuanto crece.
+        const int lengthIdx = trazo::swellLengthIndex (r.params[0]);
+        auto label = juce::String ("SWELL ")
+            + trazo::swellLengthName (lengthIdx) + " compas";
+        if (std::abs (volumeDb) >= 0.5)
+            label += (volumeDb > 0.0 ? " +" : " ")
+                     + juce::String (volumeDb, 0) + " dB";
+        const float labelW = 132.0f;
+        const float labelX = juce::jlimit (area.getX() + 4.0f,
+            std::max (area.getX() + 4.0f, area.getRight() - labelW - 4.0f),
+            xStart + 6.0f);
+        auto chip = juce::Rectangle<float> (labelX, area.getY() + 24.0f,
+                                            labelW, 18.0f);
+        g.setColour (colour.withAlpha (0.95f));
+        g.fillRoundedRectangle (chip, 9.0f);
+        g.setColour (gaucho::knobIndicator);
+        g.setFont (font (9.0f, true, 0.06f));
+        g.drawText (label + " >", chip.toNearestInt(),
+                    juce::Justification::centred, false);
+    }
 }
 
 void TrazoEditor::WaveformView::setCoverage (
@@ -700,6 +968,9 @@ void TrazoEditor::WaveformView::rebuildCache()
         gaucho::drawGuardaStrip (g, { full.getX(),
                                       full.getBottom() - 12.0f,
                                       full.getWidth(), 12.0f }, 0.16f);
+        // Esquinas de plateria minimas (V13, pieza de El Pampa):
+        // filigrana plata en linea fina, en la cache del display.
+        gaucho::drawPlateriaCorners (g, full, 0.15f);
     }
 
     if (durationSeconds <= 0.0 || pyramid.empty() || pyramid[0].empty())
@@ -887,6 +1158,9 @@ void TrazoEditor::WaveformView::rebuildCache()
             veil (cursor, viewEnd);
     }
 
+    // Cola fantasma del SWELL bajo las zonas y la onda (V12).
+    drawSwellGhosts (g, area, midY, halfH, false);
+
     // Zonas: bloque de color translucido con nombre. Nada mas.
     for (std::size_t i = 0; i < regions.size(); ++i)
     {
@@ -900,11 +1174,12 @@ void TrazoEditor::WaveformView::rebuildCache()
         auto rect = juce::Rectangle<float> (x1, area.getY() + 3.0f,
                                             std::max (3.0f, x2 - x1),
                                             area.getHeight() - 6.0f);
-        // Zona dorada translucida; el color del efecto queda en el
-        // borde y en el punto del chip (referencias FACON/Voxgaucho).
-        g.setColour (gold.withAlpha (isSelected ? 0.24f : 0.15f));
+        // Zona en el color del efecto: relleno translucido +
+        // borde firme + chip de su color. Al solaparse, las
+        // opacidades medias dejan ver ambas capas sin ensuciarse.
+        g.setColour (colour.withAlpha (isSelected ? 0.32f : 0.21f));
         g.fillRoundedRectangle (rect, 6.0f);
-        g.setColour (colour.withAlpha (isSelected ? 1.0f : 0.8f));
+        g.setColour (colour.withAlpha (isSelected ? 1.0f : 0.85f));
         g.drawRoundedRectangle (rect.reduced (0.5f), 6.0f, isSelected ? 1.6f : 1.0f);
         if (rect.getWidth() > 74.0f)
         {
@@ -912,9 +1187,9 @@ void TrazoEditor::WaveformView::rebuildCache()
                                                 rect.getY() + 6.0f,
                                                 std::min (118.0f, rect.getWidth() - 12.0f),
                                                 19.0f);
-            g.setColour (gold.withAlpha (0.92f));
+            g.setColour (colour.withAlpha (0.95f));
             g.fillRoundedRectangle (chip, 9.5f);
-            g.setColour (colour);
+            g.setColour (gaucho::knobIndicator.withAlpha (0.85f));
             g.fillEllipse (chip.getX() + 7.0f, chip.getCentreY() - 3.0f, 6.0f, 6.0f);
             g.setColour (gaucho::knobIndicator);
             g.setFont (font (9.0f, true, 0.08f));
@@ -964,6 +1239,9 @@ void TrazoEditor::WaveformView::rebuildCache()
             g.fillRect (x, midY + h - 1.2f, 1.4f, 1.2f);
         }
     }
+
+    // Curva de crecimiento del SWELL sobre la onda (V12).
+    drawSwellGhosts (g, area, midY, halfH, true);
 
     // Scrollbar de zoom.
     auto scroll = scrollArea().reduced (10.0f, 3.0f);
@@ -1031,12 +1309,138 @@ void TrazoEditor::WaveformView::paint (juce::Graphics& g)
         g.fillRoundedRectangle (rect, 6.0f);
         g.setColour (colour);
         g.drawRoundedRectangle (rect.reduced (0.5f), 6.0f, 1.4f);
+        // Pintando un SWELL: la cola ya se ve creciendo desde
+        // atras de la frase antes de soltar el mouse.
+        if (! dragErasing && currentEffect == trazo::Effect::Swell)
+        {
+            trazo::Region temp;
+            temp.effect = trazo::Effect::Swell;
+            temp.start = std::min (dragStart, dragNow);
+            temp.end = std::max (dragStart, dragNow);
+            temp.mix = swellPreviewMix;
+            temp.params = swellPreviewParams;
+            const auto v = trazo::swellVisual (temp, bpm, timeSigNumerator);
+            const float midY = area.getCentreY();
+            const float halfH = area.getHeight() * 0.44f;
+            const float xS = secondsToX (v.start);
+            const float xP = secondsToX (v.peak);
+            juce::Path ghost, curvePath;
+            for (int k = 0; k <= 48; ++k)
+            {
+                const double t = (double) k / 48.0;
+                const float env = trazo::swellEnvelopeAt (
+                    t, trazo::swellCurveIndex (temp.params[4]), v.lengthSec);
+                const juce::Point<float> pt {
+                    xS + (xP - xS) * (float) t,
+                    midY - env * halfH * 0.62f };
+                if (k == 0) { ghost.startNewSubPath (pt); curvePath.startNewSubPath (pt); }
+                else { ghost.lineTo (pt); curvePath.lineTo (pt); }
+            }
+            for (int k = 48; k >= 0; --k)
+            {
+                const double t = (double) k / 48.0;
+                const float env = trazo::swellEnvelopeAt (
+                    t, trazo::swellCurveIndex (temp.params[4]), v.lengthSec);
+                ghost.lineTo (xS + (xP - xS) * (float) t,
+                              midY + env * halfH * 0.62f);
+            }
+            ghost.closeSubPath();
+            juce::ColourGradient grad (
+                colour.withAlpha (0.02f), xS, midY,
+                colour.withAlpha (0.30f), xP, midY, false);
+            g.setGradientFill (grad);
+            g.fillPath (ghost);
+            g.setColour (gaucho::accentAmberHot.withAlpha (0.9f));
+            g.strokePath (curvePath, juce::PathStrokeType (
+                1.6f, juce::PathStrokeType::curved,
+                juce::PathStrokeType::rounded));
+        }
         if (rect.getWidth() > 64.0f)
         {
             g.setFont (font (10.0f, true, 0.08f));
             g.drawText (dragErasing ? "GOMA" : trazo::effectName (currentEffect),
                         rect.reduced (7.0f, 5.0f).toNearestInt(),
                         juce::Justification::topLeft, false);
+        }
+    }
+    // Barrido del SWELL (V12): al pintar/seleccionar/ajustar, una
+    // pasada luminosa recorre la cola desde atras hacia la frase
+    // mostrando como crece. Overlay sobre la cache, franja sola.
+    {
+        const float midY = area.getCentreY();
+        const float halfH = area.getHeight() * 0.44f;
+        auto swellPoint = [&] (const trazo::Region& r,
+                               const trazo::SwellVisual& v, double t)
+        {
+            const double volumeDb = trazo::swellVolumeDb (r.params[3]);
+            const float peakH = halfH * juce::jlimit (0.16f, 0.92f,
+                (0.30f + 0.52f * (float) ((volumeDb + 12.0) / 24.0))
+                    * (0.55f + 0.45f * juce::jlimit (0.0f, 1.0f, r.mix)));
+            const float env = trazo::swellEnvelopeAt (
+                t, trazo::swellCurveIndex (r.params[4]), v.lengthSec);
+            return std::pair<juce::Point<float>, float> {
+                { secondsToX (v.start + v.lengthSec * t),
+                  midY - env * peakH }, env };
+        };
+        if (swellAnimIndex >= 0
+            && swellAnimIndex < (int) regions.size())
+        {
+            const auto& r = regions[(std::size_t) swellAnimIndex];
+            if (r.effect == trazo::Effect::Swell)
+            {
+                const double elapsed = (double) (
+                    juce::Time::getMillisecondCounter() - swellAnimStartMs);
+                const double raw = juce::jlimit (0.0, 1.0, elapsed / 800.0);
+                const double t = 1.0 - std::pow (1.0 - raw, 2.0); // ease-out
+                const auto v = trazo::swellVisual (r, bpm, timeSigNumerator);
+                const auto [dot, env] = swellPoint (r, v, t);
+                // Segmento ya recorrido, mas brillante.
+                juce::Path travelled;
+                travelled.startNewSubPath (swellPoint (r, v, 0.0).first);
+                for (int k = 1; k <= 48; ++k)
+                    travelled.lineTo (swellPoint (
+                        r, v, t * (double) k / 48.0).first);
+                g.setColour (gaucho::accentAmber.withAlpha (
+                    0.18f + 0.30f * env));
+                g.strokePath (travelled, juce::PathStrokeType (
+                    5.0f, juce::PathStrokeType::curved,
+                    juce::PathStrokeType::rounded));
+                // Banda luminosa del barrido + punto sobre la curva.
+                juce::ColourGradient band (
+                    gaucho::accentAmber.withAlpha (0.0f), dot.x - 26.0f, midY,
+                    gaucho::accentAmberHot.withAlpha (0.22f * (1.0f - (float) raw) + 0.05f),
+                    dot.x, midY, false);
+                g.setGradientFill (band);
+                g.fillRect (dot.x - 26.0f, area.getY(), 26.0f,
+                            area.getHeight());
+                g.setColour (gaucho::accentAmberHot.withAlpha (0.35f));
+                g.fillEllipse (dot.x - 8.0f, dot.y - 8.0f, 16.0f, 16.0f);
+                g.setColour (gaucho::accentAmberHot);
+                g.fillEllipse (dot.x - 3.0f, dot.y - 3.0f, 6.0f, 6.0f);
+            }
+        }
+        // Durante preview/DAW, el brillo sigue la envolvente real:
+        // punto luminoso sobre la curva donde va el playhead.
+        for (const double head : { playheadSeconds, previewSeconds })
+        {
+            if (head < 0.0)
+                continue;
+            for (const auto& r : regions)
+            {
+                if (r.effect != trazo::Effect::Swell)
+                    continue;
+                const auto v = trazo::swellVisual (r, bpm, timeSigNumerator);
+                if (head < v.start || head > v.peak || v.lengthSec <= 0.0)
+                    continue;
+                const double t = (head - v.start) / v.lengthSec;
+                const auto [dot, env] = swellPoint (r, v, t);
+                g.setColour (gaucho::accentAmber.withAlpha (
+                    0.10f + 0.35f * env));
+                g.fillEllipse (dot.x - 9.0f, dot.y - 9.0f, 18.0f, 18.0f);
+                g.setColour (gaucho::accentAmberHot.withAlpha (
+                    0.45f + 0.55f * env));
+                g.fillEllipse (dot.x - 2.5f, dot.y - 2.5f, 5.0f, 5.0f);
+            }
         }
     }
     // Playhead de preview: crema/dorado, distinto del rojo del DAW.
@@ -1328,6 +1732,7 @@ TrazoEditor::TrazoEditor (TrazoProcessor& p)
         regions.push_back (r);
         selectedRegion = (int) regions.size() - 1;
         syncRegionsToProcessor();
+        waveform.triggerSwellAnimation (selectedRegion);
         updateStatus();
     };
     waveform.onClickAt = [this] (double seconds)
@@ -1341,6 +1746,7 @@ TrazoEditor::TrazoEditor (TrazoProcessor& p)
         else
             loadKnobsForCurrentEffect();
         waveform.setRegions (regions, selectedRegion);
+        waveform.triggerSwellAnimation (selectedRegion);
     };
     waveform.onPreviewAt = [this] (double seconds)
     { startPreviewAt (seconds); };
@@ -1415,6 +1821,8 @@ TrazoEditor::TrazoEditor (TrazoProcessor& p)
                     currentEffect, k)] =
                     (float) knobs[(std::size_t) k].getValue();
             processor.setEffectSettings (currentEffect, settings);
+            if (trazo::isSwellEffect (currentEffect))
+                waveform.setSwellPreview (settings.mix, settings.params);
             if (selectedRegion >= 0 && selectedRegion < (int) regions.size()
                 && regions[(std::size_t) selectedRegion].effect == currentEffect)
             {
@@ -1424,6 +1832,10 @@ TrazoEditor::TrazoEditor (TrazoProcessor& p)
                 // cuando el gesto se aquieta (timer) o al soltar.
                 pendingKnobSync = true;
                 lastKnobChangeMs = juce::Time::getMillisecondCounter();
+                // Cola del swell en vivo mientras gira el knob.
+                waveform.updateRegion (selectedRegion,
+                    regions[(std::size_t) selectedRegion]);
+                waveform.triggerSwellAnimation (selectedRegion);
             }
             updateKnobLabels();
         };
@@ -1761,6 +2173,80 @@ TrazoEditor::TrazoEditor (TrazoProcessor& p)
     addAndMakeVisible (dragClip);
     addAndMakeVisible (dragFx);
 
+    // Tooltips V13 de una linea, mismo tono que la ayuda
+    // contextual: que se descubra sin leer el README el click
+    // derecho = goma, doble click en la onda = preview y doble
+    // click en perilla = reset.
+    {
+        const char* keys[trazo::kNumEffects] = {
+            "1", "2", "3", "4", "5", "6", "7", "8", "9", "0", "-" };
+        for (std::size_t i = 0; i < effectPills.size(); ++i)
+            effectPills[i].setTooltip (
+                juce::String (trazo::effectHelp (effectPills[i].effect))
+                + " Tecla " + keys[i] + ".");
+    }
+    waveform.setTooltip (
+        "Izquierdo pinta, derecho despinta (goma). Click en la "
+        "regla o doble click en la onda: escuchar desde ahi. "
+        "Rueda: zoom. E: goma, B: pincel.");
+    brushButton.setTooltip ("PINCEL (B): arrastra sobre la onda para pintar el efecto activo.");
+    eraserButton.setTooltip ("GOMA (E): arrastra para despintar. Igual con click derecho, sin cambiar de herramienta.");
+    snapButton.setTooltip ("SNAP: el trazo se pega a la grilla (compas, tiempo o 1/16).");
+    zoomOutButton.setTooltip ("Alejar la onda. Rueda del mouse: zoom donde apuntas.");
+    zoomInButton.setTooltip ("Acercar la onda para pintar con precision (+).");
+    zoomFitButton.setTooltip ("Ver toda la memoria de una vez.");
+    captureButton.setTooltip ("CAPTURAR (C): arma la memoria. Cada seccion que suena queda guardada en su compas, sin olvidar las anteriores.");
+    newTakeButton.setTooltip ("NUEVA TOMA: limpia memoria y zonas, y deja CAPTURAR armado.");
+    forgetButton.setTooltip ("OLVIDAR: borra solo el bloque de 4 compases del playhead.");
+    loadButton.setTooltip ("CARGAR AUDIO: trae el archivo de voz a la memoria, sin esperar la pasada.");
+    previewButton.setTooltip ("ESCUCHAR (P): preview interno desde el ultimo click en la regla. No mueve el playhead de Ableton.");
+    loopButton.setTooltip ("LOOP 4 COMPASES: repite el bloque clickeado (9-12, 13-16...) para pulir el efecto.");
+    mixButton.setTooltip ("MIX (M): voz con los efectos puestos, como suena en la pista.");
+    deltaButton.setTooltip ("DELTA (D): solo lo que FACON agrega. Ideal para no pasarte.");
+    originalButton.setTooltip ("ORIGINAL (O): la voz seca, para comparar.");
+    dragFx.setTooltip ("ARRASTRAR SOLO FX: solta en la playlist solo lo agregado, con colas. El nombre dice en que compas va.");
+    dragClip.setTooltip ("ARRASTRAR AL DAW: el clip completo con efectos, listo para la pista.");
+    presetBox.setTooltip ("PRESETS: punto de partida musical por efecto. Flechas para recorrerlos.");
+    presetPrevButton.setTooltip ("Preset anterior.");
+    presetNextButton.setTooltip ("Preset siguiente.");
+    undoButton.setTooltip ("DESHACER (Ctrl+Z): vuelve el trazo o ajuste anterior.");
+    redoButton.setTooltip ("REHACER (Ctrl+Shift+Z).");
+    saveButton.setTooltip ("GUARDAR WAV: exporta el render completo a un archivo.");
+    clearRegionsButton.setTooltip ("BORRAR ZONAS: despinta todo (con undo). La memoria queda.");
+    alignBarDown.setTooltip ("Corre la memoria un compas para atras.");
+    alignBarUp.setTooltip ("Corre la memoria un compas para adelante.");
+    alignBeatDown.setTooltip ("Corre la memoria un tiempo para atras.");
+    alignBeatUp.setTooltip ("Corre la memoria un tiempo para adelante.");
+    for (int i = 0; i < trazo::kDelayDivisionCount; ++i)
+        divisionButtons[(std::size_t) i].setTooltip (
+            "TIEMPO " + juce::String (trazo::delayDivisionName (i))
+            + ": cada cuanto repite el eco, al tempo del proyecto.");
+    for (int i = 0; i < 3; ++i)
+        modeButtons[(std::size_t) i].setTooltip (
+            juce::String ("MODO ") + trazo::delayModeName (i)
+            + (i == 2 ? ": el eco rebota de izquierda a derecha."
+               : i == 1 ? ": cada canal repite en su lado."
+                        : ": un eco central, firme y mono."));
+    {
+        const char* filterTips[4] = {
+            "Filtro ABIERTO: repeticiones brillantes, casi sin filtro.",
+            "Filtro CALIDO: cada repeticion se oscurece como cinta.",
+            "Filtro TELEFONO: eco angosto, bien atras de la voz.",
+            "Filtro OSCURO: eco grave y lejano, para no tapar nada." };
+        for (int i = 0; i < 4; ++i)
+            filterPresetButtons[(std::size_t) i].setTooltip (filterTips[i]);
+    }
+    for (int i = 0; i < trazo::kSwellLengthCount; ++i)
+        swellLengthButtons[(std::size_t) i].setTooltip (
+            "LARGO " + juce::String (trazo::swellLengthName (i))
+            + " compas: cuanto crece antes de la palabra.");
+    for (int i = 0; i < 3; ++i)
+        curveButtons[(std::size_t) i].setTooltip (
+            juce::String ("CURVA ") + trazo::swellCurveName (i)
+            + (i == 2 ? ": aguanta bajo y explota al final."
+               : i == 1 ? ": crece parejo de principio a fin."
+                        : ": crecimiento clasico, sin bombeo."));
+
     setTool (WaveformView::Tool::Brush);
     setMonitorMode (processor.getMonitorMode());
     selectEffect (trazo::Effect::Swell);
@@ -1868,6 +2354,16 @@ void TrazoEditor::applyPreset (int presetIndex)
         return;
     const auto& preset = list[(std::size_t) presetIndex];
     processor.setEffectSettings (preset.effect, preset.settings);
+    if (preset.hasCompanion)
+    {
+        // Doble capa (Doble eco criollo): el otro delay queda
+        // ajustado al mismo tiempo, listo para pintar encima.
+        processor.setEffectSettings (preset.companionEffect,
+                                     preset.companionSettings);
+        setHelp ("DOBLE ECO CRIOLLO: DELAY 3/16 calido + DELAY 2 "
+                 "1/4 oscuro. Pinta cada capa con su pincel sobre "
+                 "la misma frase y suenan las dos.");
+    }
     if (selectedRegion >= 0 && selectedRegion < (int) regions.size()
         && regions[(std::size_t) selectedRegion].effect == preset.effect)
     {
@@ -1925,9 +2421,26 @@ void TrazoEditor::selectEffect (trazo::Effect effect)
             pill.repaint();
         }
     }
+    // Acento del panel: color del efecto activo en arcos de
+    // perilla, titulo y pildoras de tiempo/modo/filtro/curva.
+    const auto fxColour = colourForEffect (effect);
     for (auto& knob : knobs)
-        knob.setColour (juce::Slider::rotarySliderFillColourId, gold);
-    effectTitleLabel.setColour (juce::Label::textColourId, textMain);
+    {
+        knob.setColour (juce::Slider::rotarySliderFillColourId, fxColour);
+        knob.repaint();
+    }
+    effectTitleLabel.setColour (juce::Label::textColourId,
+                                fxColour.brighter (0.25f));
+    for (auto& b : divisionButtons)
+        b.setColour (juce::TextButton::buttonOnColourId, fxColour);
+    for (auto& b : modeButtons)
+        b.setColour (juce::TextButton::buttonOnColourId, fxColour);
+    for (auto& b : filterPresetButtons)
+        b.setColour (juce::TextButton::buttonOnColourId, fxColour);
+    for (auto& b : swellLengthButtons)
+        b.setColour (juce::TextButton::buttonOnColourId, fxColour);
+    for (auto& b : curveButtons)
+        b.setColour (juce::TextButton::buttonOnColourId, fxColour);
     setHelp (trazo::effectHelp (effect));
     loadKnobsForCurrentEffect();
     resized(); // el panel crece solo para DELAY/THROW, onda intacta
@@ -2018,6 +2531,7 @@ void TrazoEditor::applyEchoParam (int paramIndex, float value,
         regions[(std::size_t) selectedRegion].mix = settings.mix;
         regions[(std::size_t) selectedRegion].params = settings.params;
         syncRegionsToProcessor();
+        waveform.triggerSwellAnimation (selectedRegion);
     }
     setHelp (help);
     loadKnobsForCurrentEffect();
@@ -2097,8 +2611,14 @@ void TrazoEditor::loadKnobsForCurrentEffect()
         knobs[(std::size_t) k].setDoubleClickReturnValue (
             true, defaults.params[(std::size_t) param]);
     }
+    for (int k = 0; k < (int) knobs.size(); ++k)
+        knobs[(std::size_t) k].setTooltip (
+            knobHelp (currentEffect, k)
+            + " Doble click: vuelve al valor de fabrica.");
     updateEchoControls (settings);
     updateKnobLabels();
+    if (trazo::isSwellEffect (currentEffect))
+        waveform.setSwellPreview (settings.mix, settings.params);
 }
 
 void TrazoEditor::updateKnobLabels()
@@ -2254,7 +2774,8 @@ void TrazoEditor::updateStatus()
                "proyecto: zonas si se guardan)";
     else if (regions.empty())
         text = memoryText + " - pinta sobre la onda";
-    else if (! playing && swellNeedsAir())
+    else if (swellNeedsAir() && ! playing
+             && ! processor.isPreviewPlaying())
         text = "SWELL: falta aire antes de la palabra; el crecimiento "
                "arranca antes de la captura";
     else if (processor.isRenderPending() && ! processor.isRenderReady())
@@ -2271,6 +2792,10 @@ void TrazoEditor::updateStatus()
             ? memoryText + " - listo, suena puesto en la pista"
             : "Listo: play desde el mismo compas y suena con efecto";
 
+    // V13: el aviso de falta de aire tambien durante play (antes
+    // solo parado; la cola rayada de la V12 ayuda, esto lo dice).
+    if (swellNeedsAir() && (playing || processor.isPreviewPlaying()))
+        text += " - SWELL sin aire antes de la palabra";
     if (text != lastStatusText)
     {
         lastStatusText = text;
@@ -2357,6 +2882,7 @@ void TrazoEditor::timerCallback()
         captureButton.setToggleState (processor.isCaptureArmed(),
                                       juce::dontSendNotification);
 
+    waveform.tickSwellAnimation();
     waveform.setPlayhead (processor.getPlayheadOffsetSeconds());
     waveform.setPreviewPlayhead (processor.getPreviewOffsetSeconds());
     if (processor.isPreviewPlaying() != lastPreviewPlaying)
@@ -2374,9 +2900,20 @@ void TrazoEditor::timerCallback()
         && ! regions.empty())
         prepareExportFilesAsync();
 
+    // Mini VU V13: balistica suave de la aguja (pieza de El
+    // Pampa). 0 VU = -18 dBFS, escala -20..+3.
+    {
+        const float level = processor.getOutputLevel();
+        const float target = level > 0.0001f
+            ? juce::jlimit (-20.0f, 3.0f,
+                            20.0f * std::log10 (level) + 18.0f)
+            : -20.0f;
+        vuValue += (target - vuValue) * (target > vuValue ? 0.45f : 0.12f);
+    }
     if (processor.isTransportPlaying() || processor.isPreviewPlaying()
         || processor.getOutputLevel() > 0.002f
-        || processor.getDeltaLevel() > 0.002f)
+        || processor.getDeltaLevel() > 0.002f
+        || vuValue > -19.5f)
         repaint (meterBounds);
 }
 
@@ -2396,8 +2933,33 @@ bool TrazoEditor::keyPressed (const juce::KeyPress& key)
             return true;
         }
     }
+    if (mods.isAltDown())
+        return false; // no robar atajos del DAW con Alt
+    // V13: 1-9/0/- eligen los 11 efectos en orden de grilla
+    // (antes 0 y - eran zoom: el zoom sigue en +/-, rueda y Fit).
+    {
+        const int code = key.getKeyCode();
+        int effectIndex = -1;
+        if (code >= '1' && code <= '9')
+            effectIndex = code - '1';
+        else if (code == '0')
+            effectIndex = 9;
+        else if (code == '-')
+            effectIndex = 10;
+        if (effectIndex >= 0)
+        {
+            selectEffect (trazo::effectFromIndex (effectIndex));
+            return true;
+        }
+    }
     switch (key.getKeyCode())
     {
+        case 'C': case 'c':
+            captureButton.triggerClick();
+            return true;
+        case 'P': case 'p':
+            previewButton.triggerClick();
+            return true;
         case 'E': case 'e':
             setTool (waveform.tool == WaveformView::Tool::Eraser
                          ? WaveformView::Tool::Brush
@@ -2415,8 +2977,7 @@ bool TrazoEditor::keyPressed (const juce::KeyPress& key)
         case 'M': case 'm':
             setMonitorMode (TrazoProcessor::MonitorMode::Mix); return true;
         case '+': case '=': waveform.zoomBy (1.7, -1.0); return true;
-        case '-': waveform.zoomBy (0.6, -1.0); return true;
-        case '0': waveform.zoomFit(); return true;
+        case '_': waveform.zoomBy (0.6, -1.0); return true;
         default: break;
     }
     if ((key == juce::KeyPress::deleteKey || key == juce::KeyPress::backspaceKey)
@@ -2755,6 +3316,10 @@ void TrazoEditor::paint (juce::Graphics& g)
     };
     panelTitle (effectsPanel, "PINCELES / EFECTOS");
     panelTitle (outputPanel, "SALIDA");
+    // Filigrana de plateria apenas insinuada en los paneles.
+    gaucho::drawPlateriaCorners (g, effectsPanel.toFloat(), 0.10f);
+    gaucho::drawPlateriaCorners (g, paramsPanel.toFloat(), 0.10f);
+    gaucho::drawPlateriaCorners (g, outputPanel.toFloat(), 0.10f);
 
     // Header: FACON + MOTOR VOCAL CRIOLLO, marca y origen.
     const float logoX = innerX + 24.0f;
@@ -2828,15 +3393,78 @@ void TrazoEditor::paint (juce::Graphics& g)
     g.drawImageAt (guardaCache, (int) innerX,
                    gaucho::headerHeight + gaucho::presetBarHeight + 2);
 
-    // Medidores verticales de 6px IN / OUT / DELTA, gradiente
-    // #9C5A25 -> #E5A96D -> #F5CFA0 con glow ambar (CSS).
+    // Mini VU de papel (V13, pieza de El Pampa) arriba y
+    // medidores verticales de 6px IN / OUT / DELTA abajo, todo
+    // dentro del panel SALIDA: la onda no se achica. Papel crema
+    // apagado para la piel minimalista, aguja con balistica.
     if (! meterBounds.isEmpty())
     {
+        auto vuArea = meterBounds.toFloat();
+        const float vuH = juce::jmin (64.0f, vuArea.getHeight() * 0.52f);
+        auto face = vuArea.removeFromTop (vuH).reduced (6.0f, 2.0f);
+        {
+            juce::ColourGradient paper (juce::Colour (0xffe9dcbd),
+                                        face.getCentreX(), face.getBottom(),
+                                        juce::Colour (0xffd9c69c),
+                                        face.getX(), face.getY(), true);
+            g.setGradientFill (paper);
+            g.fillRoundedRectangle (face, 4.0f);
+            g.setColour (gaucho::woodDark.withAlpha (0.55f));
+            g.drawRoundedRectangle (face.reduced (0.5f), 4.0f, 1.0f);
+            const juce::Colour tinta { 0xff231a14 };
+            const juce::Point<float> pivot { face.getCentreX(),
+                                             face.getBottom() + 14.0f };
+            const float radius = face.getHeight() + 8.0f;
+            auto angleFor = [] (float db)
+            { return juce::jmap (db, -20.0f, 3.0f, -0.72f, 0.72f); };
+            auto onArc = [&] (float r, float db)
+            {
+                const float a = angleFor (db);
+                return juce::Point<float> (pivot.x + std::sin (a) * r,
+                                           pivot.y - std::cos (a) * r);
+            };
+            juce::Path arc, red;
+            arc.addCentredArc (pivot.x, pivot.y, radius, radius, 0.0f,
+                               angleFor (-20.0f), angleFor (0.0f), true);
+            red.addCentredArc (pivot.x, pivot.y, radius, radius, 0.0f,
+                               angleFor (0.0f), angleFor (3.0f), true);
+            g.setColour (tinta.withAlpha (0.85f));
+            g.strokePath (arc, juce::PathStrokeType (1.4f));
+            g.setColour (gaucho::fxStutter);
+            g.strokePath (red, juce::PathStrokeType (3.0f));
+            g.setFont (monoFont (8.0f, true));
+            for (int db : { -20, -10, -5, 0, 3 })
+            {
+                g.setColour (db >= 0 ? gaucho::fxStutter : tinta);
+                g.drawLine ({ onArc (radius, (float) db),
+                              onArc (radius + 5.0f, (float) db) }, 1.1f);
+                const auto labelPos = onArc (radius + 11.0f, (float) db);
+                g.drawText (juce::String (db),
+                            juce::Rectangle<float> (24.0f, 10.0f)
+                                .withCentre (labelPos).toNearestInt(),
+                            juce::Justification::centred, false);
+            }
+            g.setColour (tinta.withAlpha (0.75f));
+            g.setFont (font (10.0f, true, 0.12f));
+            g.drawText ("VU", face.withTrimmedTop (face.getHeight() * 0.52f),
+                        juce::Justification::centredTop, false);
+            {
+                juce::Graphics::ScopedSaveState save (g);
+                g.reduceClipRegion (face.toNearestInt());
+                g.setColour (tinta);
+                g.drawLine ({ pivot, onArc (radius + 2.0f, vuValue) },
+                            1.6f);
+            }
+            g.setColour (tinta);
+            g.fillEllipse (juce::Rectangle<float> (5.0f, 5.0f)
+                               .withCentre ({ pivot.x,
+                                              face.getBottom() - 3.0f }));
+        }
         const float levels[3] = { processor.getInputLevel(),
                                   processor.getOutputLevel(),
                                   processor.getDeltaLevel() };
         const char* labels[3] = { "IN", "OUT", "DELTA" };
-        auto area = meterBounds.toFloat();
+        auto area = vuArea;
         const float colW = area.getWidth() / 3.0f;
         for (int i = 0; i < 3; ++i)
         {
@@ -2979,17 +3607,20 @@ void TrazoEditor::resized()
         clearRegionsButton.setBounds (
             effectsPanel.reduced (14, 8).removeFromRight (92)
                 .withHeight (24));
-        const int rows = 5;
+        // 11 pildoras: 2 columnas x 6 filas, la ultima (PHONE)
+        // ocupa el ancho completo. La onda no se achica.
+        const int rows = 6;
         const int rowH = fx.getHeight() / rows;
         for (std::size_t i = 0; i < effectPills.size(); ++i)
         {
-            const int col = (int) i % 2;
+            const bool last = i + 1 == effectPills.size();
+            const int col = last ? 0 : (int) i % 2;
             const int row = (int) i / 2;
             auto cell = juce::Rectangle<int> (
                 fx.getX() + col * fx.getWidth() / 2,
                 fx.getY() + row * rowH,
-                fx.getWidth() / 2, rowH);
-            effectPills[i].setBounds (cell.reduced (3, 3));
+                last ? fx.getWidth() : fx.getWidth() / 2, rowH);
+            effectPills[i].setBounds (cell.reduced (3, 2));
         }
 
         auto pp = paramsPanel.reduced (16, 0).withTrimmedTop (12)

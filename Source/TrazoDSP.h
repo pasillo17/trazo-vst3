@@ -1,5 +1,5 @@
 #pragma once
-// FACON V9 (GAUCHO PLUGINS) - motor de efectos offline, calidad de estudio.
+// FACON V13 (GAUCHO PLUGINS) - motor de efectos offline, calidad de estudio.
 // Es el toque final creativo sobre una voz YA mezclada: reverse reverb,
 // delays creativos, detalle tipo Feid. Todo se renderiza offline (sin
 // limite de CPU de tiempo real), con crossfades en los bordes de cada
@@ -38,17 +38,18 @@ inline constexpr double kPi = 3.14159265358979323846;
 enum class Effect
 {
     Throw, Reverse, Stutter, Tape, Demon, Doubler, Phone, Delay, Reverb,
-    Swell, Filter, Pan, Gate, Crush, Octave
+    Swell, Filter, Pan, Gate, Crush, Octave, Delay2
 };
 
-// V5: 10 efectos, los necesarios. Los valores del enum NO cambian
-// (compatibilidad con proyectos V1-V4); DEMON/GATE/FILTER/PAN/CRUSH
-// quedan solo como valores legacy para poder leer estados viejos.
-inline constexpr int kNumEffects = 10;
-inline constexpr int kEffectSlots = 15; // indices legacy del enum
+// V11: 11 efectos (entra DELAY 2, capa creativa independiente).
+// Los valores del enum NO cambian (compatibilidad con proyectos
+// V1-V10); DEMON/GATE/FILTER/PAN/CRUSH quedan solo como valores
+// legacy para poder leer estados viejos. Delay2 va al final (15).
+inline constexpr int kNumEffects = 11;
+inline constexpr int kEffectSlots = 16; // indices del enum + legacy
 inline constexpr std::array<Effect, kNumEffects> kEffects {
-    Effect::Swell, Effect::Throw, Effect::Delay, Effect::Reverb,
-    Effect::Reverse, Effect::Stutter, Effect::Tape, Effect::Doubler,
+    Effect::Swell, Effect::Throw, Effect::Delay, Effect::Delay2,
+    Effect::Reverb, Effect::Reverse, Effect::Stutter, Effect::Tape, Effect::Doubler,
     Effect::Octave, Effect::Phone
 };
 inline bool isKeptEffect (Effect e)
@@ -85,6 +86,7 @@ inline const char* effectName (Effect e)
         case Effect::Gate:    return "GATE";
         case Effect::Crush:   return "CRUSH";
         case Effect::Octave:  return "OCTAVA";
+        case Effect::Delay2:  return "DELAY 2";
     }
     return "?";
 }
@@ -139,6 +141,19 @@ inline double delayDivisionBeats (int index, int beatsPerBar = 4)
                : beats[index];
 }
 inline float delayFeedback (float p) { return clampParam01 (p) * 0.90f; }
+// V13: feedback escalado por BPM. A 60 BPM la cola dura el doble
+// en segundos y pisa la frase siguiente: recorte suave del 15%
+// a 60, rampa lineal hasta 120, sin cambio de 120 para arriba.
+inline float delayFeedbackScaleForBpm (double bpm)
+{
+    if (bpm <= 0.0 || bpm >= 120.0) return 1.0f;
+    if (bpm <= 60.0) return 0.85f;
+    return (float) (0.85 + 0.15 * (bpm - 60.0) / 60.0);
+}
+inline float delayFeedbackForBpm (float p, double bpm)
+{
+    return delayFeedback (p) * delayFeedbackScaleForBpm (bpm);
+}
 inline int delayModeIndex (float p)
 {
     return p < 0.34f ? 0 : (p < 0.67f ? 1 : 2); // Mono, Estereo, Ping-pong
@@ -174,7 +189,8 @@ inline float delayHighCutParam (double hz)
 }
 inline bool isEchoEffect (Effect e)
 {
-    return e == Effect::Delay || e == Effect::Throw;
+    return e == Effect::Delay || e == Effect::Delay2
+        || e == Effect::Throw;
 }
 // Migracion V7 -> V8: las zonas viejas guardaban division de 4
 // opciones, feedback con otra escala y tono/ping-pong en p2. Se
@@ -228,13 +244,24 @@ inline double swellLengthBars (int index)
     };
     return bars[std::max (0, std::min (kSwellLengthCount - 1, index))];
 }
+// V13: rango -12/+8 dB (antes +12: la cola tapaba la palabra
+// que anuncia). La codificacion 0..1 cambia: los estados V12 y
+// anteriores se migran con migrateSwellVolumeParamV12 al cargar.
 inline double swellVolumeDb (float p)
 {
-    return -12.0 + 24.0 * (double) clampParam01 (p);
+    return -12.0 + 20.0 * (double) clampParam01 (p);
 }
 inline float swellVolumeParam (double db)
 {
-    return clampParam01 ((float) ((db + 12.0) / 24.0));
+    return clampParam01 ((float) ((db + 12.0) / 20.0));
+}
+// Parametro guardado con el rango viejo -12/+12 -> rango V13,
+// recortando a +8 lo que pasaba (sin crashear, mismo sonido
+// hasta +8).
+inline float migrateSwellVolumeParamV12 (float oldParam)
+{
+    const double oldDb = -12.0 + 24.0 * (double) clampParam01 (oldParam);
+    return swellVolumeParam (std::min (8.0, oldDb));
 }
 inline int swellCurveIndex (float p)
 {
@@ -279,12 +306,15 @@ inline EffectSettings defaultSettings (Effect e)
         case Effect::Delay:   s = { 0.55f, { delayDivisionParam (5), 0.47f, 1.0f,
                                             delayLowCutParam (250.0), delayHighCutParam (5000.0),
                                             0.55f, 0.85f } }; break; // 3/16 ping-pong
+        case Effect::Delay2:  s = { 0.48f, { delayDivisionParam (7), 0.55f, 1.0f,
+                                            delayLowCutParam (350.0), delayHighCutParam (2200.0),
+                                            0.70f, 0.95f } }; break; // 1/4 ping-pong oscuro, otra capa
         case Effect::Stutter: s = { 0.85f, { 0.50f, 0.35f, 0.40f } }; break;
         case Effect::Tape:    s = { 0.90f, { 0.50f, 0.30f, 0.35f } }; break;
         case Effect::Doubler: s = { 0.45f, { 0.50f, 0.45f, 0.55f } }; break;
-        case Effect::Phone:   s = { 0.85f, { 0.50f, 0.45f, 0.50f } }; break;
+        case Effect::Phone:   s = { 0.70f, { 0.50f, 0.45f, 0.50f } }; break;
         case Effect::Reverb:  s = { 0.45f, { 0.55f, 0.55f, 0.30f } }; break;
-        case Effect::Octave:  s = { 0.45f, { 0.15f, 0.50f, 0.50f } }; break; // abajo: peso
+        case Effect::Octave:  s = { 0.35f, { 0.15f, 0.50f, 0.50f } }; break; // abajo: peso
         default: break; // legacy removidos en V5
     }
     return s;
@@ -307,7 +337,8 @@ inline const char* effectParamName (Effect e, int index)
         { "Velocidad", "Ancho",      "Forma"      }, // Pan
         { "Rate",      "Apertura",   "Patron"     }, // Gate
         { "Bits",      "Downsample", "Tono"       }, // Crush
-        { "Octava",    "Tono",       "Ancho"      }  // Octave
+        { "Octava",    "Tono",       "Ancho"      }, // Octave
+        { "Tiempo",    "Feedback",   "Modo", "Low-cut", "High-cut", "Ducking", "Ancho" }  // Delay2
     };
     return names[(int) e][std::max (0, std::min (kMaxEffectParams - 1, index))];
 }
@@ -319,6 +350,11 @@ struct Preset
     const char* name;
     Effect effect;
     EffectSettings settings;
+    // Preset de doble capa (V11): ajuste acompanante opcional que
+    // se aplica al otro delay al mismo tiempo.
+    bool hasCompanion = false;
+    Effect companionEffect = Effect::Delay;
+    EffectSettings companionSettings {};
 };
 
 inline const std::vector<Preset>& presets()
@@ -330,6 +366,8 @@ inline const std::vector<Preset>& presets()
         { "Throw de coro",      Effect::Throw,   { 0.75f, { delayDivisionParam (5), 0.62f, 1.0f, delayLowCutParam (300.0), delayHighCutParam (3800.0), 0.78f, 0.85f } } },
         { "Eco que florece",    Effect::Delay,   { 0.58f, { delayDivisionParam (8), 0.58f, 1.0f, delayLowCutParam (220.0), delayHighCutParam (6500.0), 0.72f, 0.90f } } },
         { "Eco de pulperia",    Effect::Delay,   { 0.50f, { delayDivisionParam (7), 0.52f, 0.5f, delayLowCutParam (320.0), delayHighCutParam (2400.0), 0.68f, 0.55f } } },
+        { "Doble eco criollo",  Effect::Delay2,  { 0.48f, { delayDivisionParam (7), 0.55f, 1.0f, delayLowCutParam (350.0), delayHighCutParam (2200.0), 0.70f, 0.95f } },
+          true, Effect::Delay, { 0.55f, { delayDivisionParam (5), 0.47f, 1.0f, delayLowCutParam (250.0), delayHighCutParam (5000.0), 0.55f, 0.85f } } },
         { "Rebote criollo",     Effect::Delay,   { 0.56f, { delayDivisionParam (4), 0.45f, 1.0f, delayLowCutParam (180.0), delayHighCutParam (11000.0), 0.45f, 1.0f } } },
         { "Reverb que florece", Effect::Reverb,  { 0.50f, { 0.62f, 0.50f, 0.55f } } },
         { "Sombra",             Effect::Octave,  { 0.62f, { 0.15f, 0.38f, 0.30f } } },
@@ -338,6 +376,8 @@ inline const std::vector<Preset>& presets()
         { "Telefono roto",      Effect::Phone,   { 0.92f, { 0.72f, 0.65f, 0.30f } } },
         { "Stutter de transicion", Effect::Stutter, { 0.88f, { 0.62f, 0.30f, 0.65f } } },
         { "Doble de coro",      Effect::Doubler, { 0.55f, { 0.62f, 0.40f, 0.65f } } },
+        { "Frenada de coro",    Effect::Tape,    { 0.90f, { 0.65f, 0.35f, 0.45f } } },
+        { "Entrada al reves",   Effect::Reverse, { 0.80f, { 0.65f, 0.60f, 0.10f } } },
     };
     return list;
 }
@@ -351,6 +391,7 @@ inline const char* effectHelp (Effect e)
         case Effect::Swell:   return "SWELL: pinta sobre la palabra; crece antes en compases, con volumen y curva propios, y desemboca en el ataque.";
         case Effect::Throw:   return "THROW: pinta el final de la frase; elegi tiempo y filtro, el eco sale disparado y se agacha bajo la voz.";
         case Effect::Delay:   return "DELAY: tiempo musical, filtro en el loop y ducking; cada repeticion se oscurece como cinta.";
+        case Effect::Delay2:  return "DELAY 2: segunda capa de eco independiente; pinta otro tiempo y filtro sobre la misma frase y suenan los dos.";
         case Effect::Reverb:  return "REVERB: cola plate a hall filtrada, para abrir una palabra o un final.";
         case Effect::Reverse: return "REVERSE: la frase dada vuelta con reverb y tremolo al tempo, gesto de transicion.";
         case Effect::Stutter: return "STUTTER: repeticiones al tempo que crecen; ideal justo antes del coro.";
@@ -499,6 +540,7 @@ inline double effectTail (Effect e,
     {
         case Effect::Throw:
         case Effect::Delay:
+        case Effect::Delay2:
         {
             // Cola segun tiempo + feedback: repeticiones hasta caer
             // bajo -54 dB (tope practico 24), para que un delay de
@@ -506,7 +548,7 @@ inline double effectTail (Effect e,
             const double beat = bpm > 0.0 ? 60.0 / bpm : 0.5;
             const double delaySec = delayDivisionBeats (
                 delayDivisionIndex (params[0]), beatsPerBar) * beat;
-            const double fb = delayFeedback (params[1]);
+            const double fb = delayFeedbackForBpm (params[1], bpm);
             const int repeats = fb <= 0.01 ? 1
                 : std::min (24, std::max (2,
                     (int) std::ceil (std::log (0.002) / std::log (fb))));
@@ -529,6 +571,47 @@ struct Region
     std::array<float, kMaxEffectParams> params {
         0.5f, 0.5f, 0.5f, 0.5f, 0.5f, 0.5f, 0.5f }; // snapshot al pintar
 };
+
+// Geometria visual del SWELL (V12): la misma cuenta que el audio.
+// Ataque = inicio de la zona pintada; pico = ataque - gap; inicio
+// de la cola = pico - largo en compases al BPM. La UI dibuja esto,
+// no una aproximacion decorativa.
+struct SwellVisual
+{
+    double start = 0.0;   // nace la cola (puede ser < 0: falta aire)
+    double peak = 0.0;    // pico, justo antes del gap
+    double attack = 0.0;  // ataque de la palabra/frase
+    double lengthSec = 0.0;
+    double gapSec = 0.0;
+};
+inline SwellVisual swellVisual (const Region& r, double bpm,
+                                int beatsPerBar = 4)
+{
+    const double beat = bpm > 0.0 ? 60.0 / bpm : 0.5;
+    SwellVisual v;
+    v.attack = r.start;
+    v.gapSec = detail::swellGapSeconds (r.params[2]);
+    v.lengthSec = detail::swellBeats (r.params[0], beatsPerBar) * beat;
+    v.peak = v.attack - v.gapSec;
+    v.start = v.peak - v.lengthSec;
+    return v;
+}
+// Envolvente de crecimiento del swell en t (0 nace, 1 pico): la
+// misma curva que aplica el DSP (suave/lineal/dramatica), para que
+// la curva dibujada sea la que suena.
+inline float swellEnvelopeAt (double t, int curve, double swellSec)
+{
+    t = std::max (0.0, std::min (1.0, t));
+    if (curve == 1)
+        return (float) t;
+    if (curve == 2)
+        return (float) ((std::exp (4.2 * t) - 1.0)
+                        / (std::exp (4.2) - 1.0));
+    const double softExp = 2.3 * std::min (
+        1.0, 2.0 / std::max (0.25, swellSec));
+    return (float) ((std::exp (softExp * t) - 1.0)
+                    / (std::exp (softExp) - 1.0));
+}
 
 struct StereoBuffer
 {
@@ -1296,11 +1379,16 @@ namespace detail
                        + frac * (2.0f * x0 - 5.0f * x1 + 4.0f * x2 - x3
                        + frac * (3.0f * (x1 - x2) + x3 - x0)));
             }
+            // V13 mono-seguro: tomas correlacionadas (1 / 0.28 en
+            // vez de 1 / -0.72). Antes la cola se cancelaba en
+            // mono (-12 a -14 dB: en el parlante del celular el
+            // swell/reverb desaparecia); ahora la perdida mono
+            // queda bajo 3 dB y el estereo sigue ancho.
             float outL = 0.0f, outR = 0.0f;
             for (int k = 0; k < N; ++k)
             {
-                outL += v[k] * ((k % 2 == 0) ? 1.0f : -0.72f);
-                outR += v[k] * ((k % 2 == 0) ? -0.72f : 1.0f);
+                outL += v[k] * ((k % 2 == 0) ? 1.0f : 0.28f);
+                outR += v[k] * ((k % 2 == 0) ? 0.28f : 1.0f);
             }
             // FWHT (Hadamard rapido) normalizado.
             for (int step = 1; step < N; step <<= 1)
@@ -1319,8 +1407,10 @@ namespace detail
                 l.buf[l.write] = feed + l.damp.process (v[k] * norm) * l.feedback;
                 l.write = (l.write + 1) % l.buf.size();
             }
-            result[0][i] = outLpL.process (outHpL.process (outL)) * outGain * 0.42f;
-            result[1][i] = outLpR.process (outHpR.process (outR)) * outGain * 0.42f;
+            // 0.50 (antes 0.42) compensa el nivel estereo de las
+            // tomas nuevas: misma presencia, sin cancelacion mono.
+            result[0][i] = outLpL.process (outHpL.process (outL)) * outGain * 0.50f;
+            result[1][i] = outLpR.process (outHpR.process (outR)) * outGain * 0.50f;
         }
         return result;
     }
@@ -1460,12 +1550,13 @@ namespace detail
 
     inline EchoOptions echoOptionsFromParams (
         const std::array<float, kMaxEffectParams>& params,
-        double sr, double beat, int beatsPerBar, double tailSec)
+        double sr, double beat, int beatsPerBar, double tailSec,
+        double bpm = 120.0)
     {
         EchoOptions opt;
         opt.delaySamples = sr * beat
             * delayDivisionBeats (delayDivisionIndex (params[0]), beatsPerBar);
-        opt.feedback = delayFeedback (params[1]);
+        opt.feedback = delayFeedbackForBpm (params[1], bpm);
         opt.mode = delayModeIndex (params[2]);
         opt.lowCutHz = delayLowCutHz (params[3]);
         opt.highCutHz = delayHighCutHz (params[4]);
@@ -1719,7 +1810,7 @@ namespace detail
 
                 // --- Nivel: default V8 ~5 dB bajo la palabra (V7
                 // quedaba ~8 dB abajo y a veces no se escuchaba);
-                // VOLUMEN suma/resta hasta 12 dB sobre eso. Tope
+                // VOLUMEN suma/resta -12/+8 dB sobre eso (V13). Tope
                 // por RMS para que no tape aunque la palabra sea
                 // muy dinamica; el softClip final evita clipping.
                 float swellPeak = 0.0f;
@@ -1803,9 +1894,10 @@ namespace detail
                     for (int c = 0; c < 2; ++c)
                         v[c] = lp[c].process (hpOut[c].process (
                             wetRev[(std::size_t) c][wetFrom + i]));
-                    // Ancho controlado, mono-compatible (side al 80%).
+                    // Ancho controlado, mono-compatible (V13: side
+                    // al 68%, la cola ya no se cancela en mono).
                     const float mid = 0.5f * (v[0] + v[1]);
-                    const float side = 0.4f * (v[0] - v[1]);
+                    const float side = 0.34f * (v[0] - v[1]);
                     v[0] = mid + side;
                     v[1] = mid - side;
                     const long pos = startPos + (long) i;
@@ -1844,6 +1936,11 @@ namespace detail
                             wet[(std::size_t) c][i] *= 1.0f - p2 * 0.75f * lfo;
                         }
                 }
+                // V13: makeup +2,5 dB. El gesto restaba ~3 dB y se
+                // notaba como error de mezcla, no como efecto.
+                for (auto& c : wet)
+                    for (auto& v : c)
+                        v *= 1.3335f;
                 // Dentro de la zona reemplaza (con crossfade), fuera suma cola.
                 for (int c = 0; c < 2; ++c)
                     for (std::size_t i = 0; i < wet[(std::size_t) c].size()
@@ -1901,7 +1998,8 @@ namespace detail
                                                       + 11000.0 * (1.0f - p2));
                         if (p2 > 0.02f)
                             v = buildFilter.process (v) * 1.15f;
-                        w[i] = v;
+                        // V13: makeup +2,5 dB (restaba ~3 dB).
+                        w[i] = v * 1.3335f;
                     }
                 }
                 replace (wet);
@@ -1932,7 +2030,8 @@ namespace detail
                             dark.setFreq (sr, 700.0 + 13000.0 * std::min (1.0, rate));
                         v = dark.process (v);
                         v = softClip (v, 1.0f + 2.2f * p2) * (0.72f + 0.15f * p2);
-                        w[i] = v;
+                        // V13: compensacion -2,5 dB (sumaba +2,6).
+                        w[i] = v * 0.7499f;
                         pos += rate;
                     }
                 }
@@ -1986,20 +2085,27 @@ namespace detail
                         float v = seg[(std::size_t) c][i];
                         v = bp2.process (bp1.process (lp.process (hp.process (v))));
                         // Saturacion paralela: cuerpo sin perder palabra.
+                        // V13: makeup -5,5 dB (auditoria: -6 de
+                        // partida; la medicion con voz de formantes
+                        // pidio medio dB de vuelta). De fabrica
+                        // subia la frase +6,3 dB y triplicaba el
+                        // pico; ahora pintar PHONE deja el nivel
+                        // de la frase practicamente igual.
                         w[i] = (0.72f * softClip (v, 1.4f + 3.2f * p0)
-                                + 0.28f * v) * 1.05f;
+                                + 0.28f * v) * 1.05f * 0.5310f;
                     }
                 }
                 replace (wet);
                 break;
             }
             case Effect::Delay:
+            case Effect::Delay2:
             {
                 const double tail = effectTail (region.effect, region.params,
                                                 bpm, beatsPerBar);
                 auto wet = echoWet (seg, src, s, sr,
                     echoOptionsFromParams (region.params, sr, beat,
-                                           beatsPerBar, tail));
+                                           beatsPerBar, tail, bpm));
                 addWet (wet, 0.85f * mix);
                 break;
             }
@@ -2018,7 +2124,7 @@ namespace detail
                                                 bpm, beatsPerBar);
                 auto wet = echoWet (seg, src, s, sr,
                     echoOptionsFromParams (region.params, sr, beat,
-                                           beatsPerBar, tail));
+                                           beatsPerBar, tail, bpm));
                 addWet (wet, 1.0f * mix);
                 break;
             }
@@ -2034,6 +2140,10 @@ namespace detail
             {
                 // Capa de octava paralela: abajo = peso, arriba = aire.
                 // La voz seca queda intacta; la capa suma por debajo.
+                // V13: ganancias de capa x0,65 y mix default 0,35:
+                // con mix al maximo el wet queda ~2 dB bajo el dry
+                // (antes lo superaba y el recorrido util se
+                // comprimia en la primera mitad del knob).
                 auto makeLayer = [&] (double ratio, bool down)
                 {
                     auto layer = pitchShift (seg, ratio);
@@ -2067,16 +2177,16 @@ namespace detail
                 };
                 if (p0 < 0.34f)
                 {
-                    addWet (makeLayer (0.5, true), 0.85f * mix);
+                    addWet (makeLayer (0.5, true), 0.55f * mix);
                 }
                 else if (p0 < 0.67f)
                 {
-                    addWet (makeLayer (2.0, false), 0.55f * mix);
+                    addWet (makeLayer (2.0, false), 0.36f * mix);
                 }
                 else
                 {
-                    addWet (makeLayer (0.5, true), 0.70f * mix);
-                    addWet (makeLayer (2.0, false), 0.42f * mix);
+                    addWet (makeLayer (0.5, true), 0.46f * mix);
+                    addWet (makeLayer (2.0, false), 0.27f * mix);
                 }
                 break;
             }

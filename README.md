@@ -3,8 +3,9 @@
 Pintá efectos de voz sobre la onda, sin automatizar. El toque final
 creativo sobre una voz ya mezclada: SWELL (reverb invertida que
 crece hasta el ataque), throws y delays con ducking, reverb,
-reverse, stutter, tape, doubler, octava y teléfono. **10 efectos,
-los necesarios**, cada uno con su MIX y parámetros recordados
+reverse, stutter, tape, doubler, octava y teléfono. **11 efectos**
+(con **DELAY 2**, segunda capa de eco independiente), cada uno
+con su color propio, cada uno con su MIX y parámetros recordados
 (DELAY/THROW y SWELL con panel expandido propio),
 zoom de precisión con snap y monitor **MIX / DELTA / ORIGINAL**
 para escuchar solo lo que el plugin agrega.
@@ -12,6 +13,128 @@ para escuchar solo lo que el plugin agrega.
 Se lee **FACON** sin acento en todas partes (el acento se veía
 corrupto en Ableton), marca **GAUCHO PLUGINS**, y en el header y al
 pie dice **HECHO EN ARGENTINA**.
+
+## Qué cambió en la V13
+
+Calibración de niveles según auditoría de uso medida con voz
+sintética (defaults a 120 BPM) + flujo + piezas de El Pampa.
+
+- **PHONE ya no está caliente**: makeup −5,5 dB y mix default
+  0,85 → 0,70. De fábrica subía la frase +6,3 dB y triplicaba el
+  pico; ahora pintar PHONE deja el nivel de la frase prácticamente
+  igual (medido −1,7 dB con voz de formantes, pico 0,35 contra
+  0,72 antes sobre la misma voz de referencia).
+- **SWELL y REVERB mono-seguros**: las tomas de salida de la FDN
+  pasan de anticorrelacionadas (1 / −0,72) a correlacionadas
+  (1 / 0,28), con compensación de nivel estéreo. La pérdida en
+  mono baja de −12,5/−13,6 dB a **−0,4/−0,8 dB** medidos: en el
+  parlante del celular la cola ya no desaparece, y en estéreo
+  sigue ancha.
+- **Gestos parejos**: TAPE −2,5 dB (sumaba +2,6), REVERSE y
+  STUTTER makeup +2,5 dB (restaban ~3). Pintar una transición ya
+  no pega un salto de volumen.
+- **OCTAVA en su punto**: mix default 0,45 → 0,35 y ganancias de
+  capa ×0,65; con mix al máximo el wet queda ~2–3 dB bajo el dry
+  (antes lo superaba).
+- **Volumen del SWELL −12/+8 dB** (antes +12: la cola tapaba la
+  palabra). Los proyectos viejos migran solos: valores hasta +8
+  suenan igual, lo que pasaba se recorta a +8.
+- **Feedback que respira según el tempo**: delay/throw/delay 2
+  recortan el feedback efectivo hasta 15% a 60 BPM (rampa suave
+  60→120, sin cambio desde 120). En balada la cola ya no pisa la
+  frase siguiente.
+- **Tooltips de una línea** en píldoras, botones, perillas y la
+  onda, mismo tono que la ayuda contextual: se descubre sin
+  README el clic derecho = goma, doble clic en la onda = preview
+  y doble clic en perilla = reset.
+- **Atajos**: **1–9, 0, −** eligen los 11 efectos en orden de
+  grilla (antes 0 y − eran zoom; el zoom sigue en rueda, + y
+  Fit), **C** arma/desarma CAPTURAR, **P** preview play/stop.
+  Siguen E/B goma/pincel, D/O/M monitor y Ctrl+Z. El espacio no
+  se captura.
+- **Presets nuevos**: **Frenada de coro** (TAPE) y **Entrada al
+  reves** (REVERSE), los dos gestos de transición que no tenían
+  punto de partida.
+- **Aviso «SWELL sin aire» también durante play**, no solo parado
+  (la cola rayada de la V12 ya lo mostraba).
+- **Piezas de El Pampa** (`PampaUI.h`, solo lo compatible con la
+  piel Gauchesco Minimalista y el color por efecto): perillas con
+  **borde estriado sutil + ticks alrededor + tapa metal/plata
+  vieja con anillos concéntricos tenues** e indicador en el color
+  del efecto activo (tamaños 52/68 px intactos); **guarda pampa
+  de rombo escalonado** refinando la franja existente, fina y a
+  baja opacidad; **esquinas de platería mínimas** (solo filigrana
+  en espiral, línea fina plata a opacidad 0,10–0,15, en display y
+  paneles, sin placas metálicas); **mini VU de papel** en SALIDA
+  junto a IN/OUT/DELTA, con aguja y balística suave (0 VU =
+  −18 dBFS), sin achicar la onda. Descartado de El Pampa: cuero
+  con grano, placas de esquina grandes, header de metal, palanca
+  hexagonal (la píldora con texto de Loop ya se lee mejor),
+  lienzo fijo y la marca «Gaucho Audio» (sigue **GAUCHO
+  PLUGINS**, textos ASCII).
+- **Compatibilidad**: proyectos V12 y anteriores abren igual
+  (estado versión 13, códigos `Trzo`/`Trz1` y tag `TRAZO`
+  intactos). Ojo intencional: las compensaciones cambian cómo
+  suenan zonas viejas PHONE/TAPE/REVERSE/STUTTER/OCTAVA (más
+  parejas); los snapshots guardados no se reescriben, salvo el
+  recorte de volumen swell mayor a +8.
+
+## Qué cambió en la V12
+
+- **El SWELL se ve crecer**: al pintar, seleccionar o ajustar
+  una zona SWELL, el display muestra su cola completa
+  extendiéndose hacia atrás desde la frase: región fantasma
+  ámbar translúcida con gradiente (casi invisible al nacer,
+  brillante al desembocar) y la curva de crecimiento dibujada
+  sobre la onda según la curva elegida (Suave/Lineal/Dramática)
+  y el volumen. Marcadores de inicio, pico, gap y ataque, con
+  etiqueta «SWELL 1 compas» y flecha hacia la frase.
+- **Barrido al crear/ajustar**: una pasada luminosa de ~800 ms
+  recorre la cola desde atrás hacia la palabra mostrando cómo
+  crece; mientras pintás, la cola ya se previsualiza antes de
+  soltar el mouse, y al girar los knobs se actualiza en vivo.
+  Durante preview/playhead, un punto luminoso sigue la
+  envolvente real sobre la curva.
+- **Coincide con el audio**: inicio = ataque − gap − largo en
+  compases al BPM (`trazo::swellVisual`), envolvente idéntica a
+  la del DSP (`trazo::swellEnvelopeAt`). Si falta aire antes de
+  la palabra, ese tramo va rayado y tenue. Todas las zonas
+  SWELL muestran su cola tenue siempre; la seleccionada,
+  brillante con curva y marcadores.
+
+## Qué cambió en la V11
+
+- **Color por efecto, claro a la vista**: cada efecto tiene su
+  color joya apagado dentro del sistema carbón/ámbar/hueso —
+  SWELL ámbar `#E5A96D`, THROW cobre `#D97B4F`, DELAY verde
+  salvia `#7BA05B`, DELAY 2 turquesa `#2EA8A4`, REVERB violeta
+  `#9B7EB8`, REVERSE azul acero `#5B7DB1`, STUTTER rojo poncho
+  `#C4554D`, TAPE ocre `#C9A227`, DOUBLER rosa viejo `#C47A8A`,
+  OCTAVA celeste grisáceo `#93A8CC`, PHONE gris cálido `#B8AA96`.
+  Se aplica en la píldora (activa llena de su color, inactiva con
+  tinte/borde/ícono de su color), en la zona pintada (relleno
+  translúcido + borde + chip de su color, legible incluso
+  solapada con otra) y en el acento del panel de parámetros
+  (arcos de perilla, título y píldoras de tiempo/modo/filtro).
+  La onda base sigue ámbar. Tokens `gaucho::fx*` +
+  `gaucho::effectColour()` en `Source/GauchoLookAndFeel.h`.
+- **DELAY 2, otro delay extra creativo**: pincel independiente
+  con el motor completo del DELAY (12 tiempos en píldoras,
+  low/high-cut en el loop, feedback 0–90%, mono/estéreo/
+  ping-pong, ducking, ancho, presets de filtro), ajustes
+  recordados y zonas propios. Pintás DELAY 3/16 cálido y
+  DELAY 2 1/4 oscuro sobre la misma frase y suenan los dos.
+  Default distinto para estrenarlo como otra capa: 1/4
+  ping-pong oscuro (350 Hz / 2,2 kHz) con ducking. Ícono de
+  doble eco y color turquesa propio. Grilla de 11 píldoras
+  (2 columnas × 6 filas, PHONE a ancho completo) sin achicar
+  la onda. Preset nuevo **Doble eco criollo**: ajusta DELAY
+  (3/16 cálido) y DELAY 2 (1/4 oscuro) al mismo tiempo.
+- **Compatibilidad**: DELAY 2 es el índice 15 del enum (los
+  viejos no se mueven); proyectos V10 y anteriores abren igual
+  y DELAY 2 arranca en su default. Estado versión 11, códigos
+  `Trzo`/`Trz1` y tag `TRAZO` intactos. Memoria Melodyne,
+  preview, goma derecha, swell y rendimiento sin cambios.
 
 ## Qué cambió en la V10
 
@@ -41,8 +164,8 @@ persistencia quedan intactos.
 - **Fuera el skeuomorfismo de la V9**: sin cuero, sin plata
   mecanizada, sin bordó ni dorado de juguete. La profundidad
   viene de gradientes sutiles, bordes finos de 1px y el glow
-  ámbar. Un solo acento ámbar para todos los efectos; la zona se
-  distingue por su chip con nombre.
+  ámbar. (En la V11 cada efecto sumó su color propio sobre
+  esta piel; ver arriba.)
 
 ### Tokens (CSS → juce::Colour)
 
@@ -113,7 +236,7 @@ persistencia quedan intactos.
   autooscilación, modo Mono/Estéreo/Ping-pong, Ducking y Ancho.
   Cola completa hasta 1 compás con feedback alto en export/delta.
 - **SWELL más presente y configurable**: default ~3 dB más arriba
-  (de ~−8 a ~−5 dB bajo la palabra), **Volumen −12 a +12 dB**,
+  (de ~−8 a ~−5 dB bajo la palabra), **Volumen −12 a +12 dB** (V13: −12 a +8),
   **Largo en compases** (1/4 · 1/2 · 3/4 · 1 · 1½ · 2, con
   segundos según BPM), Brillo, Gap y **Curva**
   Suave/Lineal/Dramática. Si la palabra está muy al inicio avisa
@@ -210,8 +333,9 @@ renders, hilos seguros. El SWELL no se tocó.
   la etiqueta de la regla dice cuál (9–12, 13–16...) y el borde
   superior marca dónde está el playhead.
 - **Zoom**: rueda sobre la onda, −/+/Fit, arrastrar la regla para
-  pan, Shift+rueda pan, tecla 0 = Fit. Snap
-  off/compás/tiempo/1/16 con el botón Snap.
+  pan, Shift+rueda pan. Snap off/compás/tiempo/1/16 con el botón
+  Snap. **Atajos V13**: 1–9/0/− eligen efecto, **C** CAPTURAR,
+  **P** preview; tooltips en todo al pasar el mouse.
 - **Goma**: **clic derecho y arrastrar** despinta solo lo que toca
   y parte zonas, sin cambiar de herramienta; clic derecho simple
   borra ese tramo. Botón Goma y tecla **E** como alternativa.
@@ -232,13 +356,14 @@ renders, hilos seguros. El SWELL no se tocó.
 
 Sin zonas, FACON deja pasar el audio intacto, sin latencia agregada.
 
-## Los 10 efectos (MIX + parámetros; DELAY/THROW/SWELL expandidos)
+## Los 11 efectos (MIX + parámetros; DELAY/THROW/SWELL expandidos)
 
 | Efecto | Parámetros | Qué hace |
 |---|---|---|
 | SWELL | Largo (compases), Volumen, Brillo, Gap, Curva | Reverb invertida que crece antes del ataque, ~−5 dB bajo la palabra |
 | THROW | Tiempo, Feedback, Low/High-cut, Modo, Ducking, Ancho | Eco que sale de la frase y se agacha bajo la voz |
 | DELAY | Tiempo, Feedback, Low/High-cut, Modo, Ducking, Ancho | Delay filtrable en el loop, cada repetición más oscura |
+| DELAY 2 | Tiempo, Feedback, Low/High-cut, Modo, Ducking, Ancho | Segunda capa de eco independiente, para doble delay creativo |
 | REVERB | Tamaño, Tono, Predelay | FDN plate→hall modulada, retorno filtrado |
 | REVERSE | Largo, Tono, Trémolo | Frase invertida + reverb, trémolo al tempo |
 | STUTTER | Rate, Gate, Build | Repeticiones al tempo que crecen y se abren |
@@ -248,10 +373,11 @@ Sin zonas, FACON deja pasar el audio intacto, sin latencia agregada.
 | PHONE | Suciedad, Resonancia, Ancho banda | Teléfono con saturación paralela |
 
 Presets: Entrada de cristal, Entrada profunda, Respiro corto, Throw
-de coro (3/16 cálido), Eco que florece, Eco de pulpería (1/4 oscuro
+de coro (3/16 cálido), Doble eco criollo (DELAY 3/16 + DELAY 2
+1/4 al mismo tiempo), Eco que florece, Eco de pulpería (1/4 oscuro
 con ducking), Rebote criollo (1/8 ping-pong brillante), Reverb que
 florece, Sombra, Peso, Brillo, Teléfono roto, Stutter de transición,
-Doble de coro.
+Doble de coro, Frenada de coro (TAPE), Entrada al reves (REVERSE).
 
 ## Compilar el .vst3
 
@@ -265,7 +391,7 @@ Doble de coro.
    `FACON-VST3-Windows`, ruta
    `build/FACON_artefacts/Release/VST3/FACON.vst3`.
 2. La compilación arranca sola (o Actions → Run workflow). Incluye
-   la prueba automática de los 10 efectos, divisiones y filtro del
+   la prueba automática de los 11 efectos, divisiones y filtro del
    delay, volumen/largo del swell, delta y bloques de 4 compases.
 3. Verde → descargá el artefacto **FACON-VST3-Windows**,
    descomprimilo, cerrá Ableton y copiá la carpeta `FACON.vst3` a
@@ -283,7 +409,7 @@ Visual Studio 2022 Community (C++) + CMake en PATH, doble clic en
 
 ## Qué hay en el proyecto
 
-- `Source/TrazoDSP.h` — motor de los 10 efectos sin dependencias:
+- `Source/TrazoDSP.h` — motor de los 11 efectos sin dependencias:
   FDN, ecos con ducking, swell, octava, presets, goma, delta
   exacto, bloques de 4 compases y marca/nombre en un solo lugar
   (`kBrandName` / `kProductName`).
@@ -292,7 +418,7 @@ Visual Studio 2022 Community (C++) + CMake en PATH, doble clic en
   monitor MIX/DELTA/ORIGINAL, preview interno, persistencia
   compatible V1–V10 (memoria incluida desde V9).
   El hilo de audio nunca bloquea ni libera memoria.
-- `Source/PluginEditor.*` — interfaz V10 «Gauchesco
+- `Source/PluginEditor.*` — interfaz V11 «Gauchesco
   Minimalista»: quebracho, ámbar y hueso, guarda y silueta
   vectoriales, onda con secciones de 4 compases, píldoras con
   ícono, 3 paneles, ayuda contextual y arrastre.
@@ -300,7 +426,7 @@ Visual Studio 2022 Community (C++) + CMake en PATH, doble clic en
   `juce::Colour`, tipografías, guarda/silueta en `juce::Path` y
   el `CustomLookAndFeel` (perillas 52/68px, botones, combo).
 - `Tests/dsp_test.cpp` — prueba automática (también corre en CI).
-- `CMakeLists.txt` — JUCE 8.0.12, VST3 + Standalone, versión 0.10.0,
+- `CMakeLists.txt` — JUCE 8.0.12, VST3 + Standalone, versión 0.11.0,
   producto FACON, compañía GAUCHO PLUGINS.
 
 Nombre, códigos (`Trzo`/`Trz1`) e identidad son propios. Si algún

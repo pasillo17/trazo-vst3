@@ -875,7 +875,7 @@ void TrazoProcessor::getStateInformation (juce::MemoryBlock& destData)
     // Tag historico del estado guardado: no cambiar, romperia
     // el recall de proyectos de versiones anteriores.
     juce::XmlElement xml ("TRAZO");
-    xml.setAttribute ("version", 9); // V9: + memoria de timeline
+    xml.setAttribute ("version", 13); // V13: volumen swell -12/+8
     xml.setAttribute ("monitor", (int) getMonitorMode());
     for (auto effect : trazo::kEffects)
     {
@@ -989,6 +989,13 @@ void TrazoProcessor::setStateInformation (const void* data, int sizeInBytes)
                                 "p" + juce::String (k),
                                 settings.params[(std::size_t) k]);
                 }
+                // V13: volumen swell guardado con rango -12/+12
+                // pasa al rango -12/+8 (recorte a +8). Los estados
+                // V7- ya migraron arriba con la codificacion nueva.
+                if (stateVersion >= 8 && stateVersion < 13
+                    && trazo::isSwellEffect (legacy))
+                    settings.params[3] =
+                        trazo::migrateSwellVolumeParamV12 (settings.params[3]);
                 setEffectSettings (legacy, settings);
             }
             else if (el->hasTagName ("Region"))
@@ -1030,6 +1037,10 @@ void TrazoProcessor::setStateInformation (const void* data, int sizeInBytes)
                                 "p" + juce::String (k),
                                 defaults.params[(std::size_t) k]);
                 }
+                if (stateVersion >= 8 && stateVersion < 13
+                    && trazo::isSwellEffect (r.effect))
+                    r.params[3] =
+                        trazo::migrateSwellVolumeParamV12 (r.params[3]);
                 if (r.end > r.start)
                     loaded.push_back (r);
             }

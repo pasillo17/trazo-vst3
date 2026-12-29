@@ -8,9 +8,11 @@
 #include <atomic>
 #include <thread>
 
-// Editor V10: piel "Gauchesco Minimalista" del CSS de Alejo
+// Editor V13: calibracion + flujo (tooltips, atajos) + piezas
+// de El Pampa (perilla estriada, guarda escalonada, plateria
+// fina, mini VU) sobre la V12, piel "Gauchesco Minimalista"
 // (GauchoLookAndFeel.h: tokens exactos, quebracho, ambar, hueso).
-// Solo piel sobre V9: memoria Melodyne, delay, preview, goma
+// Memoria Melodyne, delays, preview, goma
 // derecha y swell intactos. FACON sin acento, HECHO EN ARGENTINA,
 // marca GAUCHO PLUGINS. Onda cacheada O(pixels), repaint parcial.
 class TrazoEditor final : public juce::AudioProcessorEditor,
@@ -34,7 +36,8 @@ public:
 private:
     // Tarjeta de efecto: icono vectorial propio + nombre.
     // Activa = ambar llena; inactiva = hueco con icono ambar.
-    struct EffectPill final : public juce::Component
+    struct EffectPill final : public juce::Component,
+                              public juce::SettableTooltipClient
     {
         trazo::Effect effect = trazo::Effect::Swell;
         juce::Colour colour;
@@ -46,7 +49,8 @@ private:
         void mouseExit (const juce::MouseEvent&) override { repaint(); }
     };
 
-    struct WaveformView final : public juce::Component
+    struct WaveformView final : public juce::Component,
+                                public juce::SettableTooltipClient
     {
         enum class Tool { Brush, Eraser };
 
@@ -69,12 +73,22 @@ private:
         void appendPeaks (const std::vector<float>& more, double durationSec);
         void setTiming (double bpm, double startPpq, int timeSigNumerator);
         void setRegions (const std::vector<trazo::Region>& newRegions, int selectedIndex);
+        // V12: actualiza una zona en vivo (knobs del swell) y dispara
+        // el barrido luminoso de su cola creciendo hacia la frase.
+        void updateRegion (int index, const trazo::Region& region);
+        void triggerSwellAnimation (int index);
+        void tickSwellAnimation(); // desde el timer del editor
         // Mapa de cobertura V9: intervalos capturados (segundos).
         void setCoverage (std::vector<std::pair<double, double>> intervals);
         // Actualiza picos de un rango (punch-in / captura nueva).
         void splicePeaks (double startSec, const std::vector<float>& peaks,
                           double durationSec);
         void setCurrentEffect (trazo::Effect e) { currentEffect = e; }
+        // Ajuste vigente del swell para previsualizar su cola
+        // mientras se pinta (antes de soltar el mouse).
+        void setSwellPreview (float mix,
+                              std::array<float, trazo::kMaxEffectParams> params)
+        { swellPreviewMix = mix; swellPreviewParams = params; }
         void setPlayhead (double offsetSeconds);
         void setPreviewPlayhead (double offsetSeconds);
         double duration() const { return durationSeconds; }
@@ -109,6 +123,11 @@ private:
         juce::Rectangle<float> scrollArea() const;
         bool erasingNow (const juce::MouseEvent&) const;
         void repaintDragArea (double a, double b);
+        // Cola fantasma + curva del SWELL (V12), en la cache.
+        void drawSwellGhosts (juce::Graphics& g,
+                              juce::Rectangle<float> area,
+                              float midY, float halfH, bool curvesOnly);
+        juce::Rectangle<int> swellStrip (int index) const;
 
         std::vector<std::vector<float>> pyramid; // [0]=1ms, [1]=2ms, ...
         double viewStart = 0.0;
@@ -136,11 +155,18 @@ private:
         int currentBlockIndex = -1000000; // bloque de 4 compases del playhead
         juce::Image cache;
         bool cacheDirty = true;
+        // Animacion del swell: barrido de una pasada (~800 ms).
+        float swellPreviewMix = 0.65f;
+        std::array<float, trazo::kMaxEffectParams> swellPreviewParams {};
+        int swellAnimIndex = -1;
+        juce::int64 swellAnimStartMs = 0;
+        juce::int64 lastSwellAnimMs = 0;
     };
 
     // Boton de arrastre a la playlist: se agarra y se suelta en una
     // pista del DAW. El de FX es el protagonista (lleno, grande).
-    struct DragClipButton final : public juce::Component
+    struct DragClipButton final : public juce::Component,
+                                  public juce::SettableTooltipClient
     {
         std::function<void()> onDragStart;
         juce::String title;
@@ -188,6 +214,10 @@ private:
 
     TrazoProcessor& processor;
     gaucho::CustomLookAndFeel lookAndFeel;
+    // Tooltips V13: una sola instancia, hija del editor (escala
+    // con el DAW, sin ventana nativa).
+    juce::TooltipWindow tooltipWindow { this, 650 };
+    float vuValue = -20.0f; // aguja del mini VU (balistica suave)
 
     std::array<EffectPill, trazo::kNumEffects> effectPills;
     WaveformView waveform;

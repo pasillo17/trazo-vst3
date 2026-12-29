@@ -1,6 +1,7 @@
 #pragma once
 
 #include <juce_gui_basics/juce_gui_basics.h>
+#include "TrazoDSP.h"
 
 // GAUCHO PLUGINS - Design System "Gauchesco Minimalista" (El Pampero).
 // Traduccion literal del CSS de Alejo: cada variable es un token
@@ -44,6 +45,41 @@ namespace gaucho
     inline const juce::Colour knobCap       { 0xffddd6c9 }; // --knob-cap
     inline const juce::Colour knobCapShadow { 0xffa69f92 }; // --knob-cap-shadow
     inline const juce::Colour knobIndicator { 0xff252320 }; // --knob-indicator
+
+    // Color por efecto (V11): tonos joya apagados que conviven
+    // con carbon/ambar/hueso y se distinguen de un vistazo en la
+    // pildora, la zona pintada y el panel de parametros. Nada de
+    // neon: saturacion media, luminosidad pareja sobre el display.
+    inline const juce::Colour fxSwell   { 0xffe5a96d }; // ambar (CSS)
+    inline const juce::Colour fxThrow   { 0xffd97b4f }; // cobre
+    inline const juce::Colour fxDelay   { 0xff7ba05b }; // verde salvia
+    inline const juce::Colour fxDelay2  { 0xff2ea8a4 }; // turquesa
+    inline const juce::Colour fxReverb  { 0xff9b7eb8 }; // violeta apagado
+    inline const juce::Colour fxReverse { 0xff5b7db1 }; // azul acero
+    inline const juce::Colour fxStutter { 0xffc4554d }; // rojo poncho
+    inline const juce::Colour fxTape    { 0xffc9a227 }; // ocre/mostaza
+    inline const juce::Colour fxDoubler { 0xffc47a8a }; // rosa viejo
+    inline const juce::Colour fxOctave  { 0xff93a8cc }; // celeste grisaceo
+    inline const juce::Colour fxPhone   { 0xffb8aa96 }; // gris calido/hueso
+
+    inline juce::Colour effectColour (trazo::Effect e)
+    {
+        switch (e)
+        {
+            case trazo::Effect::Swell:   return fxSwell;
+            case trazo::Effect::Throw:   return fxThrow;
+            case trazo::Effect::Delay:   return fxDelay;
+            case trazo::Effect::Delay2:  return fxDelay2;
+            case trazo::Effect::Reverb:  return fxReverb;
+            case trazo::Effect::Reverse: return fxReverse;
+            case trazo::Effect::Stutter: return fxStutter;
+            case trazo::Effect::Tape:    return fxTape;
+            case trazo::Effect::Doubler: return fxDoubler;
+            case trazo::Effect::Octave:  return fxOctave;
+            case trazo::Effect::Phone:   return fxPhone;
+            default:                     return accentAmber;
+        }
+    }
 
     // Proporciones del CSS (px)
     inline constexpr int sideCheekWidth = 14;
@@ -108,9 +144,11 @@ namespace gaucho
         return f;
     }
 
-    // Guarda pampa vectorial fina: rombos en linea de 1px con
-    // opacidad 0.12-0.25, para los bordes del display y la franja
-    // bajo el header. Sin rellenos pesados: minimalismo.
+    // Guarda pampa vectorial fina: rombo ESCALONADO (pieza de
+    // PampaUI.h de El Pampa: tres rectangulos apilados que forman
+    // el rombo tejido), refinado a linea/relleno tenue de baja
+    // opacidad para la piel minimalista. Sin la franja pesada
+    // tinta/rojo del saturador: aca es un susurro ambar.
     inline void drawGuardaStrip (juce::Graphics& g,
                                  juce::Rectangle<float> strip,
                                  float alpha = 0.20f)
@@ -118,7 +156,6 @@ namespace gaucho
         const float cy = strip.getCentreY();
         const float ry = juce::jmin (strip.getHeight() * 0.42f, 5.0f);
         const float tile = 24.0f;
-        const juce::PathStrokeType stroke (1.0f);
         g.setColour (accentAmber.withAlpha (alpha));
         g.drawLine (strip.getX(), strip.getY() + 0.5f,
                     strip.getRight(), strip.getY() + 0.5f, 1.0f);
@@ -127,16 +164,21 @@ namespace gaucho
         for (float cx = strip.getX() + tile * 0.5f;
              cx < strip.getRight(); cx += tile)
         {
-            juce::Path rombo;
-            rombo.startNewSubPath (cx, cy - ry);
-            rombo.lineTo (cx + ry * 1.4f, cy);
-            rombo.lineTo (cx, cy + ry);
-            rombo.lineTo (cx - ry * 1.4f, cy);
-            rombo.closeSubPath();
+            // Rombo escalonado: anchos 22/14/6 y altos 6/14/22 del
+            // original, escalados al alto de la franja.
+            const float widths[3]  = { ry * 2.6f, ry * 1.7f, ry * 0.8f };
+            const float heights[3] = { ry * 0.55f, ry * 1.15f, ry * 1.9f };
+            g.setColour (accentAmber.withAlpha (alpha * 0.55f));
+            for (int step = 0; step < 3; ++step)
+                g.fillRect (cx - widths[step] * 0.5f,
+                            cy - heights[step] * 0.5f,
+                            widths[step], heights[step]);
             g.setColour (accentAmber.withAlpha (alpha));
-            g.strokePath (rombo, stroke);
-            g.setColour (textPrimary.withAlpha (alpha * 0.7f));
-            g.fillEllipse (cx - 1.0f, cy - 1.0f, 2.0f, 2.0f);
+            g.drawRect (cx - widths[0] * 0.5f, cy - heights[2] * 0.5f,
+                        widths[0], heights[2], 1.0f);
+            // Centro tinta del original, aca hueco oscuro minimo.
+            g.setColour (bgDisplay.withAlpha (0.85f));
+            g.fillRect (cx - 1.0f, cy - 1.0f, 2.0f, 2.0f);
             // Escalones del tejido entre rombos, apenas insinuados.
             const float sx = cx + tile * 0.5f;
             if (sx < strip.getRight())
@@ -146,6 +188,61 @@ namespace gaucho
                 g.drawLine (sx - 2.5f, cy + 2.5f, sx + 2.5f, cy + 2.5f, 1.0f);
             }
         }
+    }
+
+    // Esquinas de plateria minimas (pieza de PampaUI.h): solo la
+    // filigrana en espiral de linea fina plata, opacidad 0.12-0.25,
+    // sin las placas metalicas grandes del saturador. Para las
+    // esquinas del display (en su cache) y paneles.
+    inline void drawPlateriaCorners (juce::Graphics& g,
+                                     juce::Rectangle<float> area,
+                                     float alpha = 0.16f)
+    {
+        const juce::Colour plata { 0xffc9c4b8 }; // plata de PampaUI
+        const float arm = juce::jmin (46.0f,
+            juce::jmin (area.getWidth(), area.getHeight()) * 0.22f);
+        if (arm < 18.0f)
+            return;
+        // Una esquina (superior izquierda) y se espeja a las 4.
+        auto corner = [&] (float ox, float oy, float sx, float sy)
+        {
+            auto pt = [&] (float fx, float fy)
+            { return juce::Point<float> (ox + sx * fx * arm,
+                                         oy + sy * fy * arm); };
+            juce::Path filigree;
+            // Filo que se curva hacia adentro, como la placa.
+            filigree.startNewSubPath (pt (1.0f, 0.06f));
+            filigree.cubicTo (pt (0.72f, 0.20f), pt (0.42f, 0.05f),
+                              pt (0.30f, 0.24f));
+            filigree.cubicTo (pt (0.18f, 0.30f), pt (0.16f, 0.42f),
+                              pt (0.24f, 0.50f));
+            filigree.cubicTo (pt (0.06f, 0.58f), pt (0.14f, 0.80f),
+                              pt (0.06f, 1.0f));
+            // Espirales (curls) del original, en linea fina.
+            for (auto c : { juce::Point<float> (0.20f, 0.20f),
+                            juce::Point<float> (0.52f, 0.12f),
+                            juce::Point<float> (0.12f, 0.52f) })
+            {
+                const auto centre = pt (c.x, c.y);
+                filigree.startNewSubPath (centre);
+                for (float a = 0.0f; a < 11.0f; a += 0.35f)
+                {
+                    const float r = a * arm * 0.011f;
+                    filigree.lineTo (centre.x + sx * r * std::cos (a),
+                                     centre.y + sy * r * std::sin (a));
+                }
+            }
+            g.setColour (plata.withAlpha (alpha));
+            g.strokePath (filigree, juce::PathStrokeType (
+                1.0f, juce::PathStrokeType::curved,
+                juce::PathStrokeType::rounded));
+        };
+        const float inset = 3.0f;
+        corner (area.getX() + inset, area.getY() + inset, 1.0f, 1.0f);
+        corner (area.getRight() - inset, area.getY() + inset, -1.0f, 1.0f);
+        corner (area.getX() + inset, area.getBottom() - inset, 1.0f, -1.0f);
+        corner (area.getRight() - inset, area.getBottom() - inset,
+                -1.0f, -1.0f);
     }
 
     // Silueta del gaucho en linea fina de 1px (sombrero, poncho,
@@ -243,6 +340,11 @@ namespace gaucho
             setColour (juce::PopupMenu::highlightedBackgroundColourId,
                        accentAmber.withAlpha (0.25f));
             setColour (juce::PopupMenu::highlightedTextColourId, textPrimary);
+            // Tooltips V13 en la piel del sistema.
+            setColour (juce::TooltipWindow::backgroundColourId, bgHeader);
+            setColour (juce::TooltipWindow::textColourId, textPrimary);
+            setColour (juce::TooltipWindow::outlineColourId,
+                       accentAmber.withAlpha (0.45f));
         }
 
         void drawRotarySlider (juce::Graphics& g, int x, int y,
@@ -250,60 +352,104 @@ namespace gaucho
                                float startAngle, float endAngle,
                                juce::Slider& slider) override
         {
+            // Perilla V13 con piezas de PampaUI.h (El Pampa) dentro
+            // de la piel minimalista: ticks alrededor, borde
+            // estriado sutil, tapa metal/plata vieja con anillos
+            // concentricos tenues e indicador en el color del
+            // efecto activo (no el rojo fijo del saturador).
+            // Tamanos CSS intactos: 52px, hero MIX 68px.
             const bool hero = (bool) slider.getProperties()
                                   .getWithDefault ("hero", false);
             const float wanted = hero ? knobHeroDiameter : knobDiameter;
             const float diameter = juce::jmin (wanted,
                 (float) juce::jmin (width, height));
-            auto knob = juce::Rectangle<float> (diameter, diameter)
-                            .withCentre ({ x + width * 0.5f,
-                                           y + height * 0.5f });
-            const auto centre = knob.getCentre();
+            const juce::Point<float> centre { x + width * 0.5f,
+                                              y + height * 0.5f };
             const float radius = diameter * 0.5f;
             const float angle = startAngle + pos * (endAngle - startAngle);
+            const auto fxColour = slider.findColour (
+                juce::Slider::rotarySliderFillColourId);
+            const auto ring = fxColour.getAlpha() > 0 ? fxColour
+                                                       : accentAmber;
+            auto onCircle = [&] (float r, float a)
+            {
+                return juce::Point<float> (centre.x + std::sin (a) * r,
+                                           centre.y - std::cos (a) * r);
+            };
 
-            // Glow ambar sutil (hero mas presente, como .knob-hero).
-            g.setColour (accentGlow.withAlpha (hero ? 0.35f : 0.16f));
-            g.fillEllipse (knob.expanded (hero ? 7.0f : 4.0f));
-            // Hueco + anillo ambar de 2px (.knob).
-            g.setColour (bgKnobWell);
-            g.fillEllipse (knob);
-            g.setColour (accentAmber);
-            g.drawEllipse (knob.reduced (1.0f), 2.0f);
-            // Arco de valor en ambar caliente sobre el anillo.
+            // Glow sutil del color del efecto (hero mas presente).
+            g.setColour (ring.withAlpha (hero ? 0.26f : 0.12f));
+            g.fillEllipse (juce::Rectangle<float> (diameter, diameter)
+                               .withCentre (centre)
+                               .expanded (hero ? 6.0f : 3.5f));
+            // Ticks de PampaUI: 11 marcas plata tenue alrededor.
+            g.setColour (textSecondary.withAlpha (0.55f));
+            for (int i = 0; i <= 10; ++i)
+            {
+                const float a = startAngle
+                    + (endAngle - startAngle) * (float) i / 10.0f;
+                const bool major = i == 0 || i == 5 || i == 10;
+                g.drawLine ({ onCircle (radius * (major ? 0.88f : 0.92f), a),
+                              onCircle (radius * 0.995f, a) },
+                            major ? 1.4f : 1.0f);
+            }
+            // Arco de valor en el color del efecto, entre ticks y cuerpo.
             if (pos > 0.001f)
             {
                 juce::Path arc;
-                arc.addArc (centre.x - radius + 1.0f, centre.y - radius + 1.0f,
-                            (radius - 1.0f) * 2.0f, (radius - 1.0f) * 2.0f,
+                const float arcR = radius * 0.845f;
+                arc.addArc (centre.x - arcR, centre.y - arcR,
+                            arcR * 2.0f, arcR * 2.0f,
                             startAngle, angle, true);
-                g.setColour (accentAmberHot);
+                g.setColour (ring.brighter (0.30f).withAlpha (0.9f));
                 g.strokePath (arc, juce::PathStrokeType (
                     2.0f, juce::PathStrokeType::curved,
                     juce::PathStrokeType::rounded));
             }
-            // Tapa hueso 34/52 con gradiente 145 grados (.knob-cap).
-            const float capD = diameter * knobCapDiameter / knobDiameter;
+            // Cuerpo con borde estriado sutil (estrella de PampaUI,
+            // mas fina: 28 dientes apenas insinuados, sin grano).
+            const float bodyR = radius * 0.80f;
+            g.setColour (juce::Colours::black.withAlpha (0.45f));
+            g.fillEllipse (juce::Rectangle<float> (bodyR * 2.0f, bodyR * 2.0f)
+                               .withCentre (centre.translated (1.0f, 2.5f)));
+            juce::Path grip;
+            grip.addStar (centre, 28, bodyR * 0.955f, bodyR, angle);
+            juce::ColourGradient bodyGrad (juce::Colour (0xff3a3733),
+                                           centre.x, centre.y - bodyR,
+                                           juce::Colour (0xff171614),
+                                           centre.x, centre.y + bodyR,
+                                           false);
+            g.setGradientFill (bodyGrad);
+            g.fillPath (grip);
+            g.setColour (ring.withAlpha (0.35f));
+            g.drawEllipse (juce::Rectangle<float> (bodyR * 2.0f, bodyR * 2.0f)
+                               .withCentre (centre).reduced (0.5f), 1.0f);
+            // Tapa metal/plata vieja con anillos concentricos tenues
+            // (metal() + anillos de PampaUI, en hueso/plata del CSS).
+            const float capD = diameter * knobCapDiameter / knobDiameter
+                               * 1.06f;
             auto cap = juce::Rectangle<float> (capD, capD).withCentre (centre);
-            juce::ColourGradient grad (knobCap,
-                                       cap.getX(), cap.getY(),
-                                       knobCapShadow,
-                                       cap.getRight(), cap.getBottom(),
-                                       false);
-            g.setGradientFill (grad);
+            juce::ColourGradient capGrad (juce::Colour (0xffede8dc),
+                                          cap.getX(), cap.getY(),
+                                          knobCapShadow,
+                                          cap.getRight(), cap.getBottom(),
+                                          false);
+            g.setGradientFill (capGrad);
             g.fillEllipse (cap);
-            // Indicador: linea de 2x8 desde el borde de la tapa.
-            const float rIn = capD * 0.5f - 9.0f * diameter / knobDiameter;
+            g.setColour (juce::Colours::white.withAlpha (0.16f));
+            for (float d = capD * 0.30f; d < capD * 0.96f; d += capD * 0.17f)
+                g.drawEllipse (cap.withSizeKeepingCentre (d, d), 0.6f);
+            g.setColour (knobIndicator.withAlpha (0.10f));
+            g.drawEllipse (cap.reduced (0.5f), 1.0f);
+            // Indicador en el color del efecto activo.
+            const float rIn = capD * 0.5f - 10.0f * diameter / knobDiameter;
             const float rOut = capD * 0.5f - 2.0f;
-            juce::Path pointer;
-            pointer.startNewSubPath (centre.x + std::sin (angle) * rIn,
-                                     centre.y - std::cos (angle) * rIn);
-            pointer.lineTo (centre.x + std::sin (angle) * rOut,
-                            centre.y - std::cos (angle) * rOut);
-            g.setColour (knobIndicator);
-            g.strokePath (pointer, juce::PathStrokeType (
-                2.0f, juce::PathStrokeType::curved,
-                juce::PathStrokeType::rounded));
+            g.setColour (ring.darker (0.15f));
+            g.drawLine ({ onCircle (rIn, angle), onCircle (rOut, angle) },
+                        2.6f);
+            g.setColour (knobIndicator.withAlpha (0.75f));
+            g.fillEllipse (juce::Rectangle<float> (4.0f, 4.0f)
+                               .withCentre (centre));
         }
 
         void drawButtonBackground (juce::Graphics& g, juce::Button& button,

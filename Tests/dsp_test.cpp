@@ -1,4 +1,4 @@
-// Prueba del motor DSP V9 sin JUCE: renderiza los 10 efectos sobre una
+// Prueba del motor DSP V13 sin JUCE: renderiza los 11 efectos sobre una
 // voz sintetica y verifica niveles, ausencia de clipping, valores
 // validos, que cada efecto realmente cambia el audio, colas, swell
 // prolijo V4 (crecimiento, pico antes del gap, HPF), delta exacto,
@@ -246,7 +246,7 @@ int main()
         if (! gone.empty()) ++failures;
     }
 
-    // Los 10 juntos, como una sesion real cargada.
+    // Los 11 juntos, como una sesion real cargada.
     {
         std::vector<trazo::Region> regions;
         for (int i = 0; i < trazo::kNumEffects; ++i)
@@ -276,7 +276,7 @@ int main()
         std::printf ("LEGACY crush no-op peak=%.3f finite=%s\n", peak,
                      finite ? "si" : "NO");
         if (! finite || peak > 1.0f) ++failures;
-        if (trazo::kNumEffects != 10) ++failures;
+        if (trazo::kNumEffects != 11) ++failures;
     }
 
     // Tiempo de render de una sesion cargada (referencia de velocidad).
@@ -295,7 +295,7 @@ int main()
         const auto out = trazo::renderRegions (src, regions, 120.0);
         const double ms = std::chrono::duration<double, std::milli> (
             std::chrono::steady_clock::now() - t0).count();
-        std::printf ("RENDER 10 zonas / 6 s: %.1f ms (len=%.2fs)\n",
+        std::printf ("RENDER 11 zonas / 6 s: %.1f ms (len=%.2fs)\n",
                      ms, out.duration());
     }
 
@@ -571,16 +571,23 @@ int main()
                          "del gap\n", audibleSec, early, before,
                          peakBeforeGapMs);
             // Colocado 4 s antes del ataque (energia presente desde
-            // el inicio, silencio antes) y pico junto al gap.
+            // el inicio, silencio antes) y pico en el tramo final:
+            // con las tomas mono-seguras V13 el pico de sample cae
+            // en el ultimo ~6% y el RMS crece monotono hasta el gap
+            // (criterio perceptual, no un sample suelto).
+            const double prevRms = rms (fx.ch[0],
+                swellEnd - (std::size_t) (1.0 * sr),
+                swellEnd - (std::size_t) (0.5 * sr));
             if (early < 0.00002 || before > early
-                || peakBeforeGapMs > 120.0) ++failures;
+                || peakBeforeGapMs > 300.0
+                || lateRms <= prevRms) ++failures;
         }
         // Volumen maximo + mix alto: sin clipping.
         {
-            const auto r = makeSwell (3, 12.0, 1.0f, 1.0f);
+            const auto r = makeSwell (3, 8.0, 1.0f, 1.0f); // max V13
             const auto out = trazo::renderRegions (src, { r }, 120.0);
             const auto [peak, finite] = peakOf (out);
-            std::printf ("SWELL +12dB mix100 peak=%.3f finite=%s\n",
+            std::printf ("SWELL +8dB mix100 peak=%.3f finite=%s\n",
                          peak, finite ? "si" : "NO");
             if (! finite || peak > 1.0f) ++failures;
         }
@@ -715,6 +722,277 @@ int main()
         if (std::abs (early.sample (0, (std::int64_t) (sr * 52)) + 0.5f)
                 > 0.01f)
             ++failures;
+    }
+
+
+    // ---- V11: DELAY 2, segunda capa independiente ----
+    {
+        // Rafaga en 0.5 s; DELAY 3/16 (eco a 0.875 s) y DELAY 2
+        // 1/4 (eco a 1.0 s) pintados sobre la misma frase.
+        trazo::StereoBuffer burstSrc;
+        burstSrc.sampleRate = sr;
+        burstSrc.ch[0].assign ((std::size_t) (sr * 8), 0.0f);
+        burstSrc.ch[1].assign ((std::size_t) (sr * 8), 0.0f);
+        for (std::size_t i = 0; i < (std::size_t) (sr * 0.02); ++i)
+        {
+            const double t = (double) i / sr;
+            const float v = (float) (0.8 * std::exp (-t * 180.0)
+                * std::sin (2.0 * trazo::kPi * 440.0 * t));
+            burstSrc.ch[0][(std::size_t) (sr * 0.5) + i] = v;
+            burstSrc.ch[1][(std::size_t) (sr * 0.5) + i] = v;
+        }
+        auto makeLayer = [] (trazo::Effect fx, int division,
+                             float feedback, double lowHz, double highHz)
+        {
+            trazo::Region r;
+            r.effect = fx; r.start = 0.5; r.end = 0.56; r.mix = 1.0f;
+            r.params = { trazo::delayDivisionParam (division), feedback,
+                         trazo::delayModeParam (1),
+                         trazo::delayLowCutParam (lowHz),
+                         trazo::delayHighCutParam (highHz), 0.0f, 0.85f };
+            return r;
+        };
+        auto windowRms = [&] (const trazo::StereoBuffer& b, double centre)
+        {
+            return rms (b.ch[0], (std::size_t) ((centre - 0.03) * sr),
+                        (std::size_t) ((centre + 0.03) * sr));
+        };
+        const auto delayOnly = trazo::renderRegions (burstSrc,
+            { makeLayer (trazo::Effect::Delay, 5, 0.25f, 250.0, 5000.0) },
+            120.0, true);
+        const auto delay2Only = trazo::renderRegions (burstSrc,
+            { makeLayer (trazo::Effect::Delay2, 7, 0.25f, 350.0, 2200.0) },
+            120.0, true);
+        const auto both = trazo::renderRegions (burstSrc,
+            { makeLayer (trazo::Effect::Delay, 5, 0.25f, 250.0, 5000.0),
+              makeLayer (trazo::Effect::Delay2, 7, 0.25f, 350.0, 2200.0) },
+            120.0, true);
+        std::printf ("DOBLE DELAY solo1@0.875=%.4f solo2@1.0=%.4f "
+                     "ambos@0.875=%.4f ambos@1.0=%.4f\n",
+                     windowRms (delayOnly, 0.875),
+                     windowRms (delay2Only, 1.0),
+                     windowRms (both, 0.875), windowRms (both, 1.0));
+        // Cada capa cae en su tiempo y juntas suenan las dos.
+        if (windowRms (delayOnly, 0.875) < 0.01) ++failures;
+        if (windowRms (delay2Only, 1.0) < 0.01) ++failures;
+        if (windowRms (both, 0.875) < windowRms (delayOnly, 0.875) * 0.7)
+            ++failures;
+        if (windowRms (both, 1.0) < windowRms (delay2Only, 1.0) * 0.7)
+            ++failures;
+        // Independencia: defaults distintos y preset doble capa.
+        const auto d1 = trazo::defaultSettings (trazo::Effect::Delay);
+        const auto d2 = trazo::defaultSettings (trazo::Effect::Delay2);
+        std::printf ("DELAY defaults %s vs DELAY 2 %s\n",
+                     trazo::delayDivisionName (
+                         trazo::delayDivisionIndex (d1.params[0])),
+                     trazo::delayDivisionName (
+                         trazo::delayDivisionIndex (d2.params[0])));
+        if (trazo::delayDivisionIndex (d1.params[0])
+                == trazo::delayDivisionIndex (d2.params[0]))
+            ++failures;
+        bool doblePreset = false;
+        for (const auto& preset : trazo::presets())
+            if (preset.hasCompanion
+                && preset.effect == trazo::Effect::Delay2
+                && preset.companionEffect == trazo::Effect::Delay)
+                doblePreset = true;
+        if (! doblePreset) ++failures;
+        // Compatibilidad: indice viejo 7 sigue siendo DELAY y el
+        // nuevo 15 es DELAY 2; un estado sin DELAY 2 lo deja en
+        // su default (el procesador inicializa por defaultSettings).
+        if (trazo::legacyEffectFromIndex (7) != trazo::Effect::Delay)
+            ++failures;
+        if (trazo::legacyEffectFromIndex (15) != trazo::Effect::Delay2)
+            ++failures;
+        if (! trazo::isKeptEffect (trazo::Effect::Delay2)) ++failures;
+        // Ambos con feedback 90%: sin clipping ni explosion.
+        auto hot1 = makeLayer (trazo::Effect::Delay, 5, 1.0f, 20.0, 18000.0);
+        auto hot2 = makeLayer (trazo::Effect::Delay2, 7, 1.0f, 20.0, 18000.0);
+        hot1.start = 1.0; hot1.end = 2.0;
+        hot2.start = 1.0; hot2.end = 2.0;
+        const auto hot = trazo::renderRegions (src, { hot1, hot2 }, 120.0);
+        const auto [peak, finite] = peakOf (hot);
+        std::printf ("DOBLE FEEDBACK 90%% peak=%.3f finite=%s len=%.2fs\n",
+                     peak, finite ? "si" : "NO", hot.duration());
+        if (! finite || peak > 1.0f) ++failures;
+    }
+
+
+    // ---- V12: geometria/envolvente visual del SWELL ----
+    {
+        trazo::Region r;
+        r.effect = trazo::Effect::Swell;
+        r.start = 6.0; r.end = 6.8; r.mix = 0.65f;
+        r.params = { trazo::swellLengthParam (3), 0.55f, 0.375f,
+                     trazo::swellVolumeParam (0.0), 0.0f }; // 1 compas
+        const auto v = trazo::swellVisual (r, 120.0, 4);
+        std::printf ("SWELL VISUAL inicio=%.3f pico=%.3f ataque=%.3f "
+                     "largo=%.3fs gap=%.0fms\n",
+                     v.start, v.peak, v.attack, v.lengthSec,
+                     v.gapSec * 1000.0);
+        // 1 compas a 120 BPM = 2 s; gap 30 ms antes del ataque.
+        if (std::abs (v.lengthSec - 2.0) > 0.001) ++failures;
+        if (std::abs (v.attack - 6.0) > 0.001) ++failures;
+        if (std::abs (v.peak - 5.970) > 0.002) ++failures;
+        if (std::abs (v.start - 3.970) > 0.002) ++failures;
+        // 2 compases a 90 BPM = 5.333 s; sin aire si ataca temprano.
+        r.params[0] = trazo::swellLengthParam (5);
+        r.start = 4.0;
+        const auto v2 = trazo::swellVisual (r, 90.0, 4);
+        if (std::abs (v2.lengthSec - 5.3333) > 0.001) ++failures;
+        if (v2.start >= 0.0) ++failures; // falta aire: inicio negativo
+        // Envolvente: nace en 0, pico en 1, dramatica aguanta mas
+        // que la suave y la lineal es la diagonal.
+        const float suaveMid = trazo::swellEnvelopeAt (0.5, 0, 2.0);
+        const float linealMid = trazo::swellEnvelopeAt (0.5, 1, 2.0);
+        const float dramaMid = trazo::swellEnvelopeAt (0.5, 2, 2.0);
+        std::printf ("SWELL CURVA mitad suave=%.3f lineal=%.3f "
+                     "dramatica=%.3f\n", suaveMid, linealMid, dramaMid);
+        if (trazo::swellEnvelopeAt (0.0, 0, 2.0) != 0.0f) ++failures;
+        if (std::abs (trazo::swellEnvelopeAt (1.0, 2, 2.0) - 1.0f) > 0.001f)
+            ++failures;
+        if (std::abs (linealMid - 0.5f) > 0.001f) ++failures;
+        if (! (dramaMid < suaveMid && suaveMid < linealMid)) ++failures;
+        float prev = -1.0f;
+        for (int k = 0; k <= 20; ++k)
+        {
+            const float e = trazo::swellEnvelopeAt (k / 20.0, 0, 4.0);
+            if (e < prev) ++failures; // monotona creciente
+            prev = e;
+        }
+    }
+
+
+    // ---- V13: calibracion de niveles + mono + flujo DSP ----
+    {
+        auto zoneDeltaDb = [&] (trazo::Effect fx, float mixOverride)
+        {
+            const auto st = trazo::defaultSettings (fx);
+            trazo::Region r;
+            r.effect = fx; r.start = 2.0; r.end = 3.0;
+            r.mix = mixOverride >= 0.0f ? mixOverride : st.mix;
+            r.params = st.params;
+            const auto out = trazo::renderRegions (src, { r }, 120.0);
+            const double dry = rms (src.ch[0], (std::size_t) (2.0 * sr),
+                                    (std::size_t) (2.8 * sr));
+            const double wet = rms (out.ch[0], (std::size_t) (2.0 * sr),
+                                    (std::size_t) (2.8 * sr));
+            return 20.0 * std::log10 (wet / dry);
+        };
+        // Defaults nuevos y gestos parejos (sin salto de nivel).
+        const double tapeDb = zoneDeltaDb (trazo::Effect::Tape, -1.0f);
+        const double stutterDb = zoneDeltaDb (trazo::Effect::Stutter, -1.0f);
+        const double reverseDb = zoneDeltaDb (trazo::Effect::Reverse, -1.0f);
+        std::printf ("V13 NIVELES tape=%+.2f stutter=%+.2f reverse=%+.2f dB\n",
+                     tapeDb, stutterDb, reverseDb);
+        if (std::abs (tapeDb) > 2.0) ++failures;
+        if (std::abs (stutterDb) > 2.0) ++failures;
+        if (std::abs (reverseDb) > 3.5) ++failures;
+        if (std::abs (trazo::defaultSettings (trazo::Effect::Phone).mix
+                      - 0.70f) > 0.001f) ++failures;
+        if (std::abs (trazo::defaultSettings (trazo::Effect::Octave).mix
+                      - 0.35f) > 0.001f) ++failures;
+        // PHONE: el pico ya no se triplica.
+        {
+            const auto st = trazo::defaultSettings (trazo::Effect::Phone);
+            trazo::Region r;
+            r.effect = trazo::Effect::Phone; r.start = 2.0; r.end = 3.0;
+            r.mix = st.mix; r.params = st.params;
+            const auto out = trazo::renderRegions (src, { r }, 120.0);
+            float dryPeak = 0.0f, wetPeak = 0.0f;
+            for (std::size_t i = (std::size_t) (2.0 * sr);
+                 i < (std::size_t) (3.0 * sr); ++i)
+            {
+                dryPeak = std::max (dryPeak, std::abs (src.ch[0][i]));
+                wetPeak = std::max (wetPeak, std::abs (out.ch[0][i]));
+            }
+            std::printf ("V13 PHONE pico dry=%.3f wet=%.3f ratio=%.2f\n",
+                         dryPeak, wetPeak, wetPeak / dryPeak);
+            if (wetPeak > dryPeak * 1.6f) ++failures;
+        }
+        // OCTAVA mix maximo: wet bajo el dry, no encima.
+        {
+            const auto st = trazo::defaultSettings (trazo::Effect::Octave);
+            trazo::Region r;
+            r.effect = trazo::Effect::Octave; r.start = 2.0; r.end = 3.0;
+            r.mix = 1.0f; r.params = st.params;
+            const auto fx = trazo::renderRegions (src, { r }, 120.0, true);
+            const double dry = rms (src.ch[0], (std::size_t) (2.0 * sr),
+                                    (std::size_t) (2.8 * sr));
+            const double wet = rms (fx.ch[0], (std::size_t) (2.0 * sr),
+                                    (std::size_t) (2.8 * sr));
+            const double db = 20.0 * std::log10 (wet / dry);
+            std::printf ("V13 OCTAVA mix100 wet/dry=%+.2f dB\n", db);
+            if (db > -1.0 || db < -5.5) ++failures;
+        }
+        // Mono: swell y reverb ya no desaparecen (perdida <= 3 dB).
+        for (auto fx : { trazo::Effect::Swell, trazo::Effect::Reverb })
+        {
+            const auto st = trazo::defaultSettings (fx);
+            trazo::Region r;
+            r.effect = fx; r.start = 2.0; r.end = 3.0;
+            r.mix = st.mix; r.params = st.params;
+            const auto out = trazo::renderRegions (src, { r }, 120.0, true);
+            const double pad = trazo::renderPreRollSeconds ({ r }, 120.0);
+            const double a = fx == trazo::Effect::Swell ? pad + 0.2 : pad + 2.0;
+            const double b = fx == trazo::Effect::Swell ? pad + 2.0 : pad + 3.8;
+            double sumL = 0.0, sumR = 0.0, sumM = 0.0;
+            const std::size_t from = (std::size_t) (a * sr);
+            const std::size_t to = std::min (out.length(),
+                                             (std::size_t) (b * sr));
+            for (std::size_t i = from; i < to; ++i)
+            {
+                sumL += (double) out.ch[0][i] * out.ch[0][i];
+                sumR += (double) out.ch[1][i] * out.ch[1][i];
+                const double m = 0.5 * (out.ch[0][i] + out.ch[1][i]);
+                sumM += m * m;
+            }
+            const double n = (double) std::max<std::size_t> (1, to - from);
+            const double stereo = std::sqrt (0.5 * (sumL + sumR) / n);
+            const double mono = std::sqrt (sumM / n);
+            const double loss = 20.0 * std::log10 (mono / stereo);
+            std::printf ("V13 MONO %-8s perdida=%+.2f dB\n",
+                         trazo::effectName (fx), loss);
+            if (loss < -3.0) ++failures;
+        }
+        // Feedback escalado por BPM: -15% a 60, igual desde 120.
+        const float fb60 = trazo::delayFeedbackForBpm (1.0f, 60.0);
+        const float fb90 = trazo::delayFeedbackForBpm (1.0f, 90.0);
+        const float fb120 = trazo::delayFeedbackForBpm (1.0f, 120.0);
+        const float fb160 = trazo::delayFeedbackForBpm (1.0f, 160.0);
+        std::printf ("V13 FEEDBACK 60=%.3f 90=%.3f 120=%.3f 160=%.3f\n",
+                     fb60, fb90, fb120, fb160);
+        if (std::abs (fb60 - 0.90f * 0.85f) > 0.001f) ++failures;
+        if (! (fb60 < fb90 && fb90 < fb120)) ++failures;
+        if (std::abs (fb120 - 0.90f) > 0.001f) ++failures;
+        if (std::abs (fb160 - 0.90f) > 0.001f) ++failures;
+        // Volumen swell -12/+8 y migracion del rango viejo.
+        if (std::abs (trazo::swellVolumeDb (1.0f) - 8.0) > 0.01) ++failures;
+        if (std::abs (trazo::swellVolumeDb (0.0f) + 12.0) > 0.01) ++failures;
+        const double migMax = trazo::swellVolumeDb (
+            trazo::migrateSwellVolumeParamV12 (1.0f));   // +12 viejo
+        const double migZero = trazo::swellVolumeDb (
+            trazo::migrateSwellVolumeParamV12 (0.5f));   // 0 dB viejo
+        const double migMin = trazo::swellVolumeDb (
+            trazo::migrateSwellVolumeParamV12 (0.0f));   // -12 viejo
+        std::printf ("V13 SWELL VOL migracion +12->%.1f 0->%.1f -12->%.1f dB\n",
+                     migMax, migZero, migMin);
+        if (std::abs (migMax - 8.0) > 0.05) ++failures;
+        if (std::abs (migZero) > 0.05) ++failures;
+        if (std::abs (migMin + 12.0) > 0.05) ++failures;
+        // Presets nuevos de transicion.
+        bool hasTape = false, hasReverse = false;
+        for (const auto& preset : trazo::presets())
+        {
+            if (std::string (preset.name) == "Frenada de coro"
+                && preset.effect == trazo::Effect::Tape) hasTape = true;
+            if (std::string (preset.name) == "Entrada al reves"
+                && preset.effect == trazo::Effect::Reverse) hasReverse = true;
+        }
+        std::printf ("V13 PRESETS tape=%s reverse=%s total=%zu\n",
+                     hasTape ? "si" : "NO", hasReverse ? "si" : "NO",
+                     trazo::presets().size());
+        if (! hasTape || ! hasReverse) ++failures;
     }
 
     std::printf (failures ? "FALLAS: %d\n" : "TODOS LOS EFECTOS OK\n", failures);
