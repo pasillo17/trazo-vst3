@@ -7,14 +7,17 @@
 #include <atomic>
 #include <thread>
 
-// Editor V5: otra interfaz. Grafito mate, un solo acento, mucho aire.
-// Tres zonas que se entienden sin manual:
-//   arriba  barra fina (logo, estado, MIX/DELTA/ORIGINAL, preset)
-//   centro  la onda gigante, protagonista, con zoom y snap
-//   abajo   fila de 10 efectos + 4 knobs del efecto activo
-// Rendimiento: la onda se dibuja una vez en una imagen cacheada
-// (piramide de picos, O(pixels)) y el timer solo repinta el playhead
-// y los medidores. Sin glow pulsante, sin grano, sin tornillos.
+// Editor V6: panel claro premium con escenario oscuro central.
+// Mecanismo tomado de las referencias tipo tape machine modernas:
+// panel claro que contrasta en el DAW oscuro + onda colorida como
+// heroe + controles grandes y pocos + ayuda contextual de una linea.
+// Identidad propia: iconos vectoriales por efecto, secciones de
+// 4 compases con fondo alternado (9-12, 13-16...) para ubicarse en
+// la cancion, y boton protagonista para arrastrar los FX agregados
+// directo a la playlist.
+// Rendimiento intacto de V5: onda en imagen cacheada (piramide de
+// picos, O(pixels), bandas de seccion incluidas en la cache) y el
+// timer solo repinta playhead, medidores y el borde del bloque.
 class TrazoEditor final : public juce::AudioProcessorEditor,
                           public juce::DragAndDropContainer,
                           public juce::FileDragAndDropTarget,
@@ -47,7 +50,8 @@ private:
         juce::Font getTextButtonFont (juce::TextButton&, int buttonHeight) override;
     };
 
-    // Pildora de efecto: nombre + punto de color. Plana, sin glow.
+    // Tarjeta de efecto: icono vectorial propio + nombre + color.
+    // Activa = llena de su color; inactiva = neutra con icono color.
     struct EffectPill final : public juce::Component
     {
         trazo::Effect effect = trazo::Effect::Swell;
@@ -135,15 +139,20 @@ private:
         int panStartX = 0;
         double dragStart = 0.0, dragNow = 0.0, lastErasePos = 0.0;
         double playheadSeconds = -1.0;
+        int currentBlockIndex = -1000000; // bloque de 4 compases del playhead
         juce::Image cache;
         bool cacheDirty = true;
     };
 
+    // Boton de arrastre a la playlist: se agarra y se suelta en una
+    // pista del DAW. El de FX es el protagonista (lleno, grande).
     struct DragClipButton final : public juce::Component
     {
         std::function<void()> onDragStart;
         juce::String title;
+        juce::String subtitle;
         bool ready = false;
+        bool primary = false;
         void paint (juce::Graphics&) override;
         void mouseDrag (const juce::MouseEvent&) override;
         void mouseUp (const juce::MouseEvent&) override { dragStarted = false; }
@@ -172,6 +181,8 @@ private:
     void setMonitorMode (TrazoProcessor::MonitorMode);
     void applyPreset (int presetIndex);
     void updateSnapButton();
+    void updateDragButtons();
+    void setHelp (const juce::String& text);
     static juce::Colour colourForEffect (trazo::Effect);
 
     TrazoProcessor& processor;
@@ -181,7 +192,7 @@ private:
     WaveformView waveform;
     std::array<juce::Slider, 4> knobs;
     std::array<juce::Label, 4> knobLabels;
-    juce::Label effectTitleLabel, alignLabel, statusLabel;
+    juce::Label effectTitleLabel, alignLabel, statusLabel, helpLabel;
     juce::TextButton brushButton { "Pincel" };
     juce::TextButton eraserButton { "Goma" };
     juce::TextButton loadButton { "Cargar audio" };
@@ -211,8 +222,10 @@ private:
     bool fileDragOver = false;
     juce::File renderedFile, renderedFxFile;
     juce::String loadedFileName;
-    juce::String lastStatusText, lastAlignText;
+    juce::String lastStatusText, lastAlignText, lastHelpText;
+    juce::String dragDropHint; // "soltalo en el compas 9" (con pre-roll)
     juce::Rectangle<int> meterBounds;
+    juce::Image guardaCache; // franja guarda pampas, se rehace al resize
     bool pendingKnobSync = false;
     juce::int64 lastKnobChangeMs = 0;
 

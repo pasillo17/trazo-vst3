@@ -404,6 +404,13 @@ void TrazoProcessor::renderWorkerLoop()
         const auto padSamples = (juce::int64) std::llround (
             trazo::renderPreRollSeconds (regionsSnapshot, bpm) * currentSampleRate);
         clip->startSample = captureStartSample.load() - padSamples;
+        // Inicio del archivo en PPQ: el pre-roll del swell va antes de
+        // la captura, asi el WAV arrastrado cae en tiempo si se suelta
+        // en este compas (el editor lo muestra en el boton y el nombre).
+        clip->startPpq = captureStartPpq.load()
+            - (currentSampleRate > 0.0 && bpm > 0.0
+                   ? (double) padSamples / currentSampleRate * bpm / 60.0
+                   : 0.0);
         // DELTA exacto: render menos dry alineado (incluye pre-roll,
         // colas y el limitador). Es lo que los efectos agregan, ni mas
         // ni menos.
@@ -556,6 +563,8 @@ void TrazoProcessor::setRegions (std::vector<trazo::Region> newRegions)
 
 void TrazoProcessor::getStateInformation (juce::MemoryBlock& destData)
 {
+    // Tag historico del estado guardado: no cambiar, romperia
+    // el recall de proyectos de versiones anteriores.
     juce::XmlElement xml ("TRAZO");
     xml.setAttribute ("version", 5);
     xml.setAttribute ("monitor", (int) getMonitorMode());
@@ -686,6 +695,7 @@ TrazoProcessor::getExportClip() const
     auto out = std::make_shared<ExportClip>();
     out->audio = clip->audio;
     out->delta = clip->delta;
+    out->startPpq = clip->startPpq;
     return out;
 }
 

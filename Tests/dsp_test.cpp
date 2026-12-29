@@ -1,4 +1,4 @@
-// Prueba del motor DSP V5 sin JUCE: renderiza los 10 efectos sobre una
+// Prueba del motor DSP V6 sin JUCE: renderiza los 10 efectos sobre una
 // voz sintetica y verifica niveles, ausencia de clipping, valores
 // validos, que cada efecto realmente cambia el audio, colas, swell
 // prolijo V4 (crecimiento, pico antes del gap, HPF), delta exacto,
@@ -295,6 +295,37 @@ int main()
             std::chrono::steady_clock::now() - t0).count();
         std::printf ("RENDER 10 zonas / 6 s: %.1f ms (len=%.2fs)\n",
                      ms, out.duration());
+    }
+
+    // Bloques de 4 compases (V6): 1-4, 5-8, 9-12, 13-16, 17-20 con
+    // tonos alternados, y compas desde PPQ.
+    {
+        struct Case { int bar, index, first, last; bool alt; const char* label; };
+        const Case cases[] = {
+            { 1, 0, 1, 4, false, "1-4" },   { 4, 0, 1, 4, false, "1-4" },
+            { 5, 1, 5, 8, true, "5-8" },    { 9, 2, 9, 12, false, "9-12" },
+            { 12, 2, 9, 12, false, "9-12" },{ 13, 3, 13, 16, true, "13-16" },
+            { 16, 3, 13, 16, true, "13-16" },{ 17, 4, 17, 20, false, "17-20" },
+        };
+        for (const auto& c : cases)
+        {
+            const auto block = trazo::barBlockForBar (c.bar);
+            const auto label = trazo::barBlockLabel (c.bar);
+            std::printf ("BLOQUE compas %d -> %s (idx %d, alt %s)\n",
+                         c.bar, label.c_str(), block.index,
+                         block.alternate ? "si" : "no");
+            if (block.index != c.index || block.firstBar != c.first
+                || block.lastBar != c.last || block.alternate != c.alt
+                || label != c.label)
+                ++failures;
+        }
+        // PPQ: en 4/4 el compas 9 arranca en PPQ 32 y el 13 en 48.
+        if (trazo::barForPpq (0.0, 4) != 1) ++failures;
+        if (trazo::barForPpq (31.9, 4) != 8) ++failures;
+        if (trazo::barForPpq (32.0, 4) != 9) ++failures;
+        if (trazo::barForPpq (47.99, 4) != 12) ++failures;
+        if (trazo::barForPpq (48.0, 4) != 13) ++failures;
+        if (trazo::barForPpq (12.0, 3) != 5) ++failures; // 3/4
     }
 
     std::printf (failures ? "FALLAS: %d\n" : "TODOS LOS EFECTOS OK\n", failures);

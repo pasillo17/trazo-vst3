@@ -1,80 +1,88 @@
-# TRAZO V5 — plugin VST3 para Windows
+# FACÓN — GAUCHO PLUGINS · plugin VST3 para Windows
 
-Pintá efectos de voz sobre la onda, sin automatizar y **sin arrastrar
-clips**. El toque final creativo sobre una voz ya mezclada: SWELL
-(reverb invertida que crece hasta el ataque), throws y delays con
-ducking, reverb, reverse, stutter, tape, doubler, octava y teléfono.
-**10 efectos, los necesarios.** Cada uno con su MIX y 3 parámetros
-recordados, zoom de precisión con snap y monitor **MIX / DELTA /
-ORIGINAL** para escuchar solo lo que el plugin agrega.
+Pintá efectos de voz sobre la onda, sin automatizar. El toque final
+creativo sobre una voz ya mezclada: SWELL (reverb invertida que
+crece hasta el ataque), throws y delays con ducking, reverb,
+reverse, stutter, tape, doubler, octava y teléfono. **10 efectos,
+los necesarios**, cada uno con su MIX y 3 parámetros recordados,
+zoom de precisión con snap y monitor **MIX / DELTA / ORIGINAL**
+para escuchar solo lo que el plugin agrega.
 
-## Qué cambió en la V5 (estabilidad y velocidad primero)
+El binario es `FACON.vst3` (sin acento, por Windows/CMake); en la
+interfaz se lee **FACÓN**, marca **GAUCHO PLUGINS**.
 
-La V4 andaba trabada, el zoom lento, el DELTA con crujidos y llegó a
-colgar el DAW. Auditoría hecha y causas corregidas:
+## Qué cambió en la V6
 
-- **La traba principal**: el editor copiaba la captura entera y
-  recalculaba todos los picos cada 33 ms mientras capturaba. Ahora
-  los picos son una **pirámide precalculada** que se extiende de a
-  pedazos (solo lo nuevo) y la onda se dibuja una vez en una imagen
-  cacheada: pintar y zoomear es O(píxeles en pantalla), siempre.
-- **Timer liviano**: parado no repinta nada; reproduciendo solo
-  repinta la franja del playhead y los medidores. Chau glow pulsante,
-  grano, tornillos y gradientes por frame.
-- **Crujidos del DELTA**: cada re-render cambiaba el buffer de golpe
-  mientras sonaba. Ahora el swap entre render viejo y nuevo tiene
-  **crossfade de ~12 ms** en el hilo de audio, la rampa del monitor
-  es de 10 ms y los buffers viejos se liberan en el hilo de fondo,
-  nunca en el de audio.
-- **Congelamientos**: exportar ya no re-renderiza todo el DSP en el
-  hilo de mensajes (los WAV se preparan en fondo desde el clip ya
-  renderizado; arrastrar es instantáneo); el hilo de carga de archivo
-  ya no captura `this` crudo despegado (cerrar el editor cargando era
-  un use-after-free); cargar un archivo reproduciendo ya no es una
-  carrera de datos contra la captura; knobs y goma ya no disparan
-  sincronización/render en cada movimiento del mouse.
-- **Interfaz nueva**: grafito mate, un solo acento, mucho aire.
-  Barra fina arriba (logo, estado en palabras claras, monitor
-  MIX/DELTA/ORIGINAL, preset), onda gigante en el centro, fila única
-  de 10 efectos abajo con los 4 knobs del activo a la derecha y
-  utilidades discretas. Se entiende sin manual.
-- **Menos efectos**: salieron DEMON, GATE, FILTER, PAN y CRUSH (se
-  hacen con plugins del DAW; la sombra de DEMON la cubre OCTAVA
-  abajo). El SWELL de la V4 no se tocó: andaba bien.
+- **Identidad GAUCHO PLUGINS**: guarda pampas geométrica (rombos
+  escalonados tejidos, dibujada en código y cacheada) como franja
+  firma arriba y abajo del panel, paleta poncho (bordó, negro
+  cálido, crema/hueso, tierra), monograma rombo GP y tipografía
+  con jerarquía. Identidad en la guarda, la paleta y la letra,
+  sin disfraz folclórico.
+- **Panel claro premium + escenario oscuro**: el panel crema
+  contrasta en el DAW oscuro y la onda colorida (tierra → rojo
+  poncho → crema según energía) es la heroína visual.
+- **Íconos por efecto**: tarjetas con ícono vectorial propio que
+  cuenta el gesto (curva del swell, rebotes del throw, ecos del
+  delay, carrete del tape...). Activa = llena de su color;
+  inactiva = neutra con ícono de color.
+- **Secciones de 4 compases**: el fondo del escenario alterna de
+  tono cada 4 compases según la numeración real del DAW
+  (1–4, 5–8, **9–12, 13–16**...), con etiqueta del bloque en la
+  regla, divisoria marcada y la sección donde está el playhead
+  resaltada con borde superior. Nunca más perderse en la canción.
+  Va en la imagen cacheada: cero costo por frame, cualquier zoom.
+- **Arrastrar FX a la playlist** (vuelve, protagonista): botón
+  grande bordó **Arrastrar FX** con solo lo agregado (silencio
+  donde no hay efecto, pre-roll del swell y colas incluidos) y
+  secundario **Arrastrar clip completo**. El botón y el nombre del
+  archivo dicen dónde soltarlo para que caiga en tiempo, p. ej.
+  `FACON-fx-desde-compas-9.wav` → soltalo en el compás 9.
+  Se prepara en fondo desde el render ya calculado: arrastrar es
+  instantáneo; si está calculando dice «Preparando...».
+- **Ayuda contextual** de una línea abajo: qué hace el efecto o el
+  knob que estás tocando.
+- **Nombre nuevo, recall intacto**: el UID VST3 sale del
+  manufacturer code (`Trzo`) y el plugin code (`Trz1`), que no
+  cambiaron, y el tag del estado guardado tampoco. Los proyectos
+  de Ableton con TRAZO abren FACÓN con zonas y ajustes. Solo hay
+  que borrar el `TRAZO.vst3` viejo para no verlo duplicado.
 
-### Compatibilidad con proyectos V1–V4
-
-Los índices guardados no cambian. Al cargar un proyecto viejo:
-las zonas **DEMON se convierten a OCTAVA** (sombra abajo) y las de
-GATE/FILTER/PAN/CRUSH se descartan sin crashear. El resto carga igual.
-Zonas, ajustes y monitor se guardan en el proyecto; el audio
-capturado/cargado no: al reabrir hay que capturar o cargar de nuevo.
+Rendimiento y estabilidad de la V5 intactos: pirámide de picos,
+onda en imagen cacheada, timer liviano, crossfades al publicar
+renders, hilos seguros. El SWELL no se tocó.
 
 ## Cómo se usa
 
 - **Cargar la voz**: arrastrá un WAV/AIFF/FLAC/MP3 sobre la ventana
-  (o **Cargar audio**); queda ubicado en el compás actual y se alinea
-  con −/+ compás/tiempo. O dale play y TRAZO captura la pasada.
-  (Un VST3 no puede leer el clip de la pista en Ableton: eso sería
-  ARA. La vía segura es el archivo desde el explorador/browser.)
+  (o **Cargar audio**); queda ubicado en el compás actual y se
+  alinea con −/+ compás/tiempo. O dale play y FACÓN captura la
+  pasada. (Un VST3 no puede leer el clip de la pista en Ableton:
+  eso sería ARA. La vía segura es el archivo desde el
+  explorador/browser.)
 - **Pintar**: elegí un efecto y arrastrá sobre la onda. Para el
   SWELL, pintá sobre la palabra de entrada: crece antes de ella.
   Clic en una zona la selecciona y los knobs la editan.
+- **Ubicarse**: cada cambio de fondo es una sección de 4 compases;
+  la etiqueta de la regla dice cuál (9–12, 13–16...) y el borde
+  superior marca dónde está el playhead.
 - **Zoom**: rueda sobre la onda, −/+/Fit, arrastrar la regla para
   pan, doble clic en la regla para Fit, Shift+rueda pan. Snap
   off/compás/tiempo/1/16 con el botón Snap.
 - **Goma**: botón, tecla **E** o clic derecho arrastrando; despinta
   solo lo que toca y parte zonas. Ctrl+Z deshace, **B** pincel,
   Supr borra la zona seleccionada.
-- **Escuchar**: play desde el mismo compás y suena con efecto puesto.
-  **DELTA** (D) = solo lo agregado, **ORIGINAL** (O) = A/B seco,
-  **MIX** (M) = resultado. Fuera de la zona capturada suena original
-  (en DELTA, silencio: ahí no se agrega nada).
-- **Exportar**: arrastrá **Exportar clip** o **Solo FX** a una pista,
-  o **Guardar WAV** (24 bits). Los archivos se preparan solos en
-  fondo apenas el render está listo.
+- **Escuchar**: play desde el mismo compás y suena con efecto
+  puesto. **DELTA** (D) = solo lo agregado, **ORIGINAL** (O) =
+  A/B seco, **MIX** (M) = resultado. Fuera de la zona capturada
+  suena original (en DELTA, silencio: ahí no se agrega nada).
+- **Arrastrar a la playlist**: agarrá **Arrastrar FX** y soltalo
+  en una pista en el compás que indica el botón; queda una pista
+  de solo efectos alineada en tiempo. **Arrastrar clip completo**
+  hace lo mismo con voz + efectos. **Guardar WAV** (24 bits) sigue
+  como opción discreta.
 
-Sin zonas, TRAZO deja pasar el audio intacto, sin latencia agregada.
+Sin zonas, FACÓN deja pasar el audio intacto, sin latencia agregada.
 
 ## Los 10 efectos (MIX + 3 parámetros)
 
@@ -99,33 +107,46 @@ Teléfono roto, Stutter de transición, Doble de coro.
 
 ### GitHub Actions (sin Visual Studio)
 
-1. En tu repo privado de TRAZO: **Add file → Upload files**, arrastrá
-   el contenido de esta carpeta reemplazando, **Commit changes**.
-   La carpeta `.github` ya existe y no cambió.
-2. La compilación arranca sola (o Actions → Run workflow). Incluye la
-   prueba automática de los 10 efectos, el swell y el delta.
-3. Verde → descargá el artefacto **TRAZO-VST3-Windows**, cerrá
-   Ableton, copiá `TRAZO.vst3` a
-   `%LOCALAPPDATA%\Programs\Common\VST3\` reemplazando la V4.
-4. Abrí Ableton y buscá **TRAZO**.
+1. En tu repo privado: **Add file → Upload files**, arrastrá el
+   contenido de esta carpeta reemplazando, **Commit changes**.
+   Ojo: esta vez también cambió `.github/workflows/build-windows.yml`
+   (target y artefacto nuevos); si la subida no lo reemplaza,
+   editalo a mano: target `FACON_VST3`, artefacto
+   `FACON-VST3-Windows`, ruta
+   `build/FACON_artefacts/Release/VST3/FACON.vst3`.
+2. La compilación arranca sola (o Actions → Run workflow). Incluye
+   la prueba automática de los 10 efectos, el swell, el delta y
+   los bloques de 4 compases.
+3. Verde → descargá el artefacto **FACON-VST3-Windows**,
+   descomprimilo, cerrá Ableton y copiá la carpeta `FACON.vst3` a
+   `%LOCALAPPDATA%\Programs\Common\VST3\`.
+4. **Borrá el `TRAZO.vst3` viejo** de esa misma carpeta (si no,
+   Ableton muestra los dos; es el mismo plugin renombrado).
+5. Abrí Ableton, reescaneá plugins y buscá **FACON** en efectos.
+   Los proyectos viejos con TRAZO abren igual, con todo guardado.
 
 ### Local
 
 Visual Studio 2022 Community (C++) + CMake en PATH, doble clic en
-`build-windows.bat` y después `install-windows.bat`.
+`build-windows.bat` y después `install-windows.bat` (instala
+`FACON.vst3`; borrá `TRAZO.vst3` viejo a mano).
 
 ## Qué hay en el proyecto
 
 - `Source/TrazoDSP.h` — motor de los 10 efectos sin dependencias:
-  FDN, ecos con ducking, swell, octava, presets, goma, delta exacto.
+  FDN, ecos con ducking, swell, octava, presets, goma, delta
+  exacto, bloques de 4 compases y marca/nombre en un solo lugar
+  (`kBrandName` / `kProductName`).
 - `Source/PluginProcessor.*` — captura/carga, render en fondo con
-  debounce y cancelación, reproducción en el lugar con crossfade al
-  publicar renders, monitor MIX/DELTA/ORIGINAL, persistencia
-  compatible V1–V4. El hilo de audio nunca bloquea ni libera memoria.
-- `Source/PluginEditor.*` — interfaz V5: onda cacheada con pirámide
-  de picos, zoom/snap, 10 píldoras + 4 knobs, export en fondo.
+  debounce y cancelación, reproducción en el lugar con crossfade,
+  monitor MIX/DELTA/ORIGINAL, persistencia compatible V1–V5.
+  El hilo de audio nunca bloquea ni libera memoria.
+- `Source/PluginEditor.*` — interfaz V6: panel claro poncho con
+  guarda pampas, escenario oscuro con secciones de 4 compases,
+  tarjetas con ícono, ayuda contextual y arrastre de FX/clip.
 - `Tests/dsp_test.cpp` — prueba automática (también corre en CI).
-- `CMakeLists.txt` — JUCE 8.0.12, VST3 + Standalone, versión 0.5.0.
+- `CMakeLists.txt` — JUCE 8.0.12, VST3 + Standalone, versión 0.6.0,
+  producto FACON, compañía GAUCHO PLUGINS.
 
 Nombre, códigos (`Trzo`/`Trz1`) e identidad son propios. Si algún
 día se vende: licencia JUCE y acuerdo VST3 de Steinberg. Pro Tools

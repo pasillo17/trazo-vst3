@@ -1,5 +1,5 @@
 @echo off
-REM Compila TRAZO VST3 en esta PC. Requiere Visual Studio 2022 (gratis, Community)
+REM Compila FACON VST3 en esta PC. Requiere Visual Studio 2022 (gratis, Community)
 REM con la carga de trabajo "Desarrollo para el escritorio con C++" y CMake.
 REM La primera vez baja JUCE de internet: puede tardar varios minutos.
 setlocal
@@ -14,11 +14,11 @@ if errorlevel 1 (
 
 cmake -B build -A x64
 if errorlevel 1 goto :error
-cmake --build build --config Release --target TRAZO_VST3
+cmake --build build --config Release --target FACON_VST3
 if errorlevel 1 goto :error
 
 echo.
-echo LISTO: build\TRAZO_artefacts\Release\VST3\TRAZO.vst3
+echo LISTO: build\FACON_artefacts\Release\VST3\FACON.vst3
 echo Ahora corre install-windows.bat para copiarlo a la carpeta de plugins.
 pause
 exit /b 0

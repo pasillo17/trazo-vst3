@@ -10,8 +10,9 @@
 #include <thread>
 #include <vector>
 
-// TRAZO V5: estable y rapido. 10 efectos, UI nueva, delta sin crujidos.
-// 1) Primera pasada: el DAW reproduce y TRAZO captura la voz con la posicion
+// FACON V6 (GAUCHO PLUGINS): panel claro con iconos, secciones de 4 compases y
+// arrastrar FX a la playlist. Estabilidad/velocidad de V5 intactas.
+// 1) Primera pasada: el DAW reproduce y FACON captura la voz con la posicion
 //    exacta del proyecto (samples + PPQ + BPM).
 // 2) El usuario pinta zonas de efecto sobre la onda capturada.
 // 3) Un hilo de fondo renderiza el resultado completo (dry + efectos + colas).
@@ -33,7 +34,7 @@ public:
     juce::AudioProcessorEditor* createEditor() override;
     bool hasEditor() const override { return true; }
 
-    const juce::String getName() const override { return "TRAZO"; }
+    const juce::String getName() const override { return trazo::kProductName; }
     bool acceptsMidi() const override { return false; }
     bool producesMidi() const override { return false; }
     bool isMidiEffect() const override { return false; }
@@ -57,7 +58,15 @@ public:
     int getCapturedSamples() const { return capturedSamples.load(); }
     int getCaptureGeneration() const { return captureGeneration.load(); }
     // Clip renderizado publicado (para exportar sin re-renderizar en UI).
-    struct ExportClip { trazo::StereoBuffer audio; trazo::StereoBuffer delta; };
+    struct ExportClip
+    {
+        trazo::StereoBuffer audio;
+        trazo::StereoBuffer delta;
+        // PPQ del proyecto donde empieza el archivo (incluye el
+        // pre-roll del swell: puede ser antes del inicio de la
+        // captura). Soltando el WAV en ese compas cae en tiempo.
+        double startPpq = 0.0;
+    };
     std::shared_ptr<const ExportClip> getExportClip() const;
     double getCaptureDurationSeconds() const;
     double getDetectedBpm() const { return detectedBpm.load(); }
@@ -115,6 +124,7 @@ private:
         trazo::StereoBuffer audio;          // dry + efectos + colas
         trazo::StereoBuffer delta;          // solo lo agregado (audio - dry)
         juce::int64 startSample = -1;       // posicion en el proyecto
+        double startPpq = 0.0;              // idem en PPQ (para exportar)
     };
 
     static constexpr double maxCaptureSeconds = 300.0; // 5 minutos

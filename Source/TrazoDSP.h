@@ -1,5 +1,5 @@
 #pragma once
-// TRAZO V5 — motor de efectos offline, calidad de estudio.
+// FACON V6 (GAUCHO PLUGINS) — motor de efectos offline, calidad de estudio.
 // Es el toque final creativo sobre una voz YA mezclada: reverse reverb,
 // delays creativos, detalle tipo Feid. Todo se renderiza offline (sin
 // limite de CPU de tiempo real), con crossfades en los bordes de cada
@@ -17,6 +17,14 @@
 
 namespace trazo
 {
+
+// Marca y nombre del producto: UNICO lugar para cambiarlos.
+// GAUCHO PLUGINS - FACON, elegido por Alejo. Visible con acento en
+// la interfaz (escape UTF-8 para que MSVC no lo rompa); el binario
+// es FACON.vst3 sin acento (CMake/Windows). Si cambia el nombre:
+// tocar aca + PRODUCT_NAME en CMakeLists.txt.
+inline constexpr const char* kBrandName = "GAUCHO PLUGINS";
+inline constexpr const char* kProductName = "FAC\xC3\x93N"; // FACON con acento
 
 inline constexpr double kPi = 3.14159265358979323846;
 
@@ -127,7 +135,7 @@ inline const char* effectParamName (Effect e, int index)
     return names[(int) e][std::max (0, std::min (2, index))];
 }
 
-// Presets TRAZO: punto de partida musical por efecto. Aplicar uno
+// Presets FACON: punto de partida musical por efecto. Aplicar uno
 // ajusta el efecto seleccionado (y la zona seleccionada si la hay).
 struct Preset
 {
@@ -153,6 +161,67 @@ inline const std::vector<Preset>& presets()
         { "Doble de coro",      Effect::Doubler, { 0.55f, { 0.62f, 0.40f, 0.65f } } },
     };
     return list;
+}
+
+// Ayuda de una linea por efecto (la muestra el editor abajo, estilo
+// ayuda contextual: que hace lo que tenes seleccionado).
+inline const char* effectHelp (Effect e)
+{
+    switch (e)
+    {
+        case Effect::Swell:   return "SWELL: pinta sobre la palabra de entrada; la reverb invertida crece antes y desemboca en el ataque.";
+        case Effect::Throw:   return "THROW: pinta el final de la frase; el eco sale disparado y se agacha cuando vuelve la voz.";
+        case Effect::Delay:   return "DELAY: eco creativo al tempo que florece en los huecos sin tapar la voz.";
+        case Effect::Reverb:  return "REVERB: cola plate a hall filtrada, para abrir una palabra o un final.";
+        case Effect::Reverse: return "REVERSE: la frase dada vuelta con reverb y tremolo al tempo, gesto de transicion.";
+        case Effect::Stutter: return "STUTTER: repeticiones al tempo que crecen; ideal justo antes del coro.";
+        case Effect::Tape:    return "TAPE: frenada de cinta con wow y saturacion, para cerrar una seccion.";
+        case Effect::Doubler: return "DOUBLER: doble voz modulada que abre el estereo sin desafinar.";
+        case Effect::Octave:  return "OCTAVA: capa paralela abajo para peso o arriba para aire; la voz seca queda intacta.";
+        case Effect::Phone:   return "PHONE: telefono roto con saturacion, para intros, puentes y ad-libs.";
+        default:              return "";
+    }
+}
+
+// ---- Bloques de 4 compases (V6) ----
+// La cancion se lee en secciones: compases 1-4, 5-8, 9-12, 13-16...
+// Funcion pura (testeable sin JUCE): dado el numero de compas del DAW
+// (1-based), devuelve a que bloque pertenece, su rango y si alterna.
+struct BarBlock
+{
+    int index = 0;      // 0 = compases 1-4, 1 = 5-8, 2 = 9-12, ...
+    int firstBar = 1;
+    int lastBar = 4;
+    bool alternate = false; // tono B del fondo
+};
+
+inline BarBlock barBlockForBar (int bar)
+{
+    // Division con piso tambien para compases <= 0 (pickup / pre-roll):
+    // el bloque sigue alineado a la grilla 1-4, 5-8, ...
+    const int shifted = bar - 1;
+    const int index = shifted >= 0 ? shifted / 4
+                                   : - ((-shifted + 3) / 4);
+    BarBlock block;
+    block.index = index;
+    block.firstBar = index * 4 + 1;
+    block.lastBar = block.firstBar + 3;
+    block.alternate = ((index % 2) + 2) % 2 == 1;
+    return block;
+}
+
+inline std::string barBlockLabel (int bar)
+{
+    const auto block = barBlockForBar (bar);
+    return std::to_string (block.firstBar) + "-"
+         + std::to_string (block.lastBar);
+}
+
+// Compas (1-based) que contiene una posicion PPQ del proyecto.
+inline int barForPpq (double ppq, int timeSigNumerator)
+{
+    const int numerator = std::max (1, timeSigNumerator);
+    return (int) std::floor (ppq / (double) numerator) + 1;
 }
 
 namespace detail
