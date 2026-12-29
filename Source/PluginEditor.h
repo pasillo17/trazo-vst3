@@ -7,17 +7,12 @@
 #include <atomic>
 #include <thread>
 
-// Editor V6: panel claro premium con escenario oscuro central.
-// Mecanismo tomado de las referencias tipo tape machine modernas:
-// panel claro que contrasta en el DAW oscuro + onda colorida como
-// heroe + controles grandes y pocos + ayuda contextual de una linea.
-// Identidad propia: iconos vectoriales por efecto, secciones de
-// 4 compases con fondo alternado (9-12, 13-16...) para ubicarse en
-// la cancion, y boton protagonista para arrastrar los FX agregados
-// directo a la playlist.
-// Rendimiento intacto de V5: onda en imagen cacheada (piramide de
-// picos, O(pixels), bandas de seccion incluidas en la cache) y el
-// timer solo repinta playhead, medidores y el borde del bloque.
+// Editor V7: rediseño visual desde las referencias de Alejo.
+// Layout FACON/Voxgaucho (header, onda dorada, barra de acciones,
+// 3 paneles), sobriedad El Pampero (grafito calido, cobre, crema)
+// y de El Pampa solo guarda fina, cuero sutil y plata en knobs.
+// Marca GAUCHO PLUGINS. Rendimiento V5/V6 intacto: onda cacheada
+// O(pixels), repaint parcial, cero allocs en paint/audio.
 class TrazoEditor final : public juce::AudioProcessorEditor,
                           public juce::DragAndDropContainer,
                           public juce::FileDragAndDropTarget,
@@ -210,6 +205,12 @@ private:
     juce::TextButton zoomInButton { "+" };
     juce::TextButton zoomFitButton { "Fit" };
     juce::TextButton snapButton { "Snap 1/16" };
+    juce::TextButton presetPrevButton { "<" };
+    juce::TextButton presetNextButton { ">" };
+    juce::TextButton undoButton { "Deshacer" };
+    juce::TextButton redoButton { "Rehacer" };
+    juce::TextButton captureButton { "CAPTURAR" };
+    juce::TextButton newTakeButton { "Nueva toma" };
     juce::ComboBox presetBox;
     DragClipButton dragClip, dragFx;
 
@@ -225,6 +226,9 @@ private:
     juce::String lastStatusText, lastAlignText, lastHelpText;
     juce::String dragDropHint; // "soltalo en el compas 9" (con pre-roll)
     juce::Rectangle<int> meterBounds;
+    juce::Rectangle<int> headerBounds, actionBarBounds;
+    juce::Rectangle<int> effectsPanel, paramsPanel, outputPanel;
+    juce::String lastTempoText;
     juce::Image guardaCache; // franja guarda pampas, se rehace al resize
     bool pendingKnobSync = false;
     juce::int64 lastKnobChangeMs = 0;

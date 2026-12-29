@@ -11,6 +11,21 @@ para escuchar solo lo que el plugin agrega.
 El binario es `FACON.vst3` (sin acento, por Windows/CMake); en la
 interfaz se lee **FACÓN**, marca **GAUCHO PLUGINS**.
 
+## Qué cambió en la V7 (solo visual)
+
+Rediseño desde las referencias de Alejo, sin tocar DSP ni
+rendimiento: layout FACÓN/Voxgaucho (header con logo grande,
+preset con flechas, BPM/compás reales del DAW, onda dorada
+gigante con zonas doradas y chip, barra de acciones
+Capturar/Nueva toma/MIX-DELTA-ORIGINAL/Arrastrar al DAW/
+Arrastrar solo FX, y 3 paneles PINCELES-EFECTOS / parámetros /
+SALIDA con medidores finos), sobriedad El Pampero (grafito
+cálido, cobre apagado, crema) y de El Pampa solo la guarda
+pampas fina, el cuero marrón muy sutil y la plata en los knobs.
+Secciones de 4 compases con rombito guarda al inicio de cada
+bloque y playhead rojo poncho. Nada falso: sin Key, stems ni
+efectos que no existen. La marca sigue **GAUCHO PLUGINS**.
+
 ## Qué cambió en la V6
 
 - **Identidad GAUCHO PLUGINS**: guarda pampas geométrica (rombos
@@ -141,11 +156,11 @@ Visual Studio 2022 Community (C++) + CMake en PATH, doble clic en
   debounce y cancelación, reproducción en el lugar con crossfade,
   monitor MIX/DELTA/ORIGINAL, persistencia compatible V1–V5.
   El hilo de audio nunca bloquea ni libera memoria.
-- `Source/PluginEditor.*` — interfaz V6: panel claro poncho con
-  guarda pampas, escenario oscuro con secciones de 4 compases,
-  tarjetas con ícono, ayuda contextual y arrastre de FX/clip.
+- `Source/PluginEditor.*` — interfaz V7: grafito cálido/cuero,
+  guarda pampas fina, onda dorada con secciones de 4 compases,
+  píldoras con ícono, 3 paneles, ayuda contextual y arrastre.
 - `Tests/dsp_test.cpp` — prueba automática (también corre en CI).
-- `CMakeLists.txt` — JUCE 8.0.12, VST3 + Standalone, versión 0.6.0,
+- `CMakeLists.txt` — JUCE 8.0.12, VST3 + Standalone, versión 0.7.0,
   producto FACON, compañía GAUCHO PLUGINS.
 
 Nombre, códigos (`Trzo`/`Trz1`) e identidad son propios. Si algún
