@@ -1,0 +1,29 @@
+name: Compilar TRAZO VST3 (Windows)
+
+on:
+  workflow_dispatch:
+  push:
+    branches: [main]
+
+jobs:
+  build:
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Configurar CMake
+        run: cmake -B build -A x64
+
+      - name: Compilar Release
+        run: cmake --build build --config Release --target TRAZO_VST3
+
+      - name: Probar el motor DSP
+        run: |
+          cmake --build build --config Release --target trazo_dsp_test
+          .\build\Release\trazo_dsp_test.exe
+
+      - name: Subir el VST3 compilado
+        uses: actions/upload-artifact@v4
+        with:
+          name: TRAZO-VST3-Windows
+          path: build/TRAZO_artefacts/Release/VST3/TRAZO.vst3
