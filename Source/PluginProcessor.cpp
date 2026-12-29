@@ -6,6 +6,9 @@ TrazoProcessor::TrazoProcessor()
                           .withInput  ("Input",  juce::AudioChannelSet::stereo(), true)
                           .withOutput ("Output", juce::AudioChannelSet::stereo(), true))
 {
+    for (int i = 0; i < trazo::kNumEffects; ++i)
+        effectSettings[(std::size_t) i] =
+            trazo::defaultSettings (trazo::effectFromIndex (i));
     renderThread = std::thread ([this] { renderWorkerLoop(); });
 }
 
@@ -72,6 +75,7 @@ void TrazoProcessor::processBlock (juce::AudioBuffer<float>& buffer, juce::MidiB
 
     transportPlaying.store (isPlaying);
     currentPositionSample.store (positionInSamples);
+    currentPpq.store (ppq);
 
     if (clearRequested.exchange (false))
     {
@@ -280,7 +284,9 @@ void TrazoProcessor::renderWorkerLoop()
                                                    : detectedBpm.load();
         auto clip = std::make_shared<RenderedClip>();
         clip->audio = trazo::renderRegions (snapshot, regionsSnapshot, bpm);
-        clip->startSample = captureStartSample.load();
+        const auto padSamples = (juce::int64) std::llround (
+            trazo::renderPreRollSeconds (regionsSnapshot, bpm) * currentSampleRate);
+        clip->startSample = captureStartSample.load() - padSamples;
 
         if (generation == captureGeneration.load()
             && version == regionsVersion.load())
@@ -326,6 +332,7 @@ double TrazoProcessor::getPlayheadOffsetSeconds() const
 
 void TrazoProcessor::clearCapture()
 {
+    captureFromFile.store (false);
     captureGeneration.fetch_add (1);
     capturedSamples.store (0);
     captureStartSample.store (-1);
@@ -333,6 +340,56 @@ void TrazoProcessor::clearCapture()
     clearRequested.store (true);
     publishClip (nullptr);
     requestRender();
+}
+
+void TrazoProcessor::loadCaptureAudio (const trazo::StereoBuffer& audio,
+                                       double startPpq)
+{
+    // Bloquear la captura por play antes de tocar el buffer.
+    captureArmed.store (false);
+    captureGeneration.fetch_add (1);
+    const double bpm = detectedBpm.load() > 0.0 ? detectedBpm.load() : 120.0;
+    {
+        const std::lock_guard<std::mutex> lock (captureBufferMutex);
+        const int capacity = capture.getNumSamples();
+        const int count = std::min (capacity, (int) audio.length());
+        if (count <= 0)
+            return;
+        for (int c = 0; c < 2; ++c)
+            capture.copyFrom (c, 0, audio.ch[(std::size_t) c].data(), count);
+        capturedSamples.store (count);
+    }
+    captureStartPpq.store (startPpq);
+    captureBpm.store (bpm);
+    captureStartSample.store ((juce::int64) std::llround (
+        startPpq * 60.0 / bpm * currentSampleRate));
+    captureFromFile.store (true);
+    publishClip (nullptr);
+    requestRender();
+}
+
+void TrazoProcessor::setCaptureAlignmentPpq (double startPpq)
+{
+    const double bpm = captureBpm.load() > 0.0 ? captureBpm.load()
+                                               : detectedBpm.load();
+    captureStartPpq.store (startPpq);
+    if (bpm > 0.0 && currentSampleRate > 0.0)
+        captureStartSample.store ((juce::int64) std::llround (
+            startPpq * 60.0 / bpm * currentSampleRate));
+    requestRender();
+}
+
+trazo::EffectSettings TrazoProcessor::getEffectSettings (trazo::Effect e) const
+{
+    const std::lock_guard<std::mutex> lock (regionsMutex);
+    return effectSettings[(std::size_t) e];
+}
+
+void TrazoProcessor::setEffectSettings (trazo::Effect e,
+                                        trazo::EffectSettings settings)
+{
+    const std::lock_guard<std::mutex> lock (regionsMutex);
+    effectSettings[(std::size_t) e] = settings;
 }
 
 std::vector<trazo::Region> TrazoProcessor::getRegions() const
@@ -358,7 +415,17 @@ void TrazoProcessor::setRegions (std::vector<trazo::Region> newRegions)
 void TrazoProcessor::getStateInformation (juce::MemoryBlock& destData)
 {
     juce::XmlElement xml ("TRAZO");
-    xml.setAttribute ("version", 2);
+    xml.setAttribute ("version", 3);
+    for (int i = 0; i < trazo::kNumEffects; ++i)
+    {
+        const auto settings = getEffectSettings (trazo::effectFromIndex (i));
+        auto* el = xml.createNewChildElement ("EffectSettings");
+        el->setAttribute ("effect", i);
+        el->setAttribute ("mix", (double) settings.mix);
+        el->setAttribute ("p0", (double) settings.params[0]);
+        el->setAttribute ("p1", (double) settings.params[1]);
+        el->setAttribute ("p2", (double) settings.params[2]);
+    }
     for (const auto& r : getRegions())
     {
         auto* el = xml.createNewChildElement ("Region");
@@ -366,7 +433,9 @@ void TrazoProcessor::getStateInformation (juce::MemoryBlock& destData)
         el->setAttribute ("start", r.start);
         el->setAttribute ("end", r.end);
         el->setAttribute ("mix", (double) r.mix);
-        el->setAttribute ("param", (double) r.param);
+        el->setAttribute ("p0", (double) r.params[0]);
+        el->setAttribute ("p1", (double) r.params[1]);
+        el->setAttribute ("p2", (double) r.params[2]);
     }
     copyXmlToBinary (xml, destData);
 }
@@ -380,16 +449,36 @@ void TrazoProcessor::setStateInformation (const void* data, int sizeInBytes)
         std::vector<trazo::Region> loaded;
         for (auto* el : xml->getChildIterator())
         {
-            if (! el->hasTagName ("Region"))
-                continue;
-            trazo::Region r;
-            r.effect = (trazo::Effect) juce::jlimit (0, 8, el->getIntAttribute ("effect"));
-            r.start = el->getDoubleAttribute ("start");
-            r.end = el->getDoubleAttribute ("end");
-            r.mix = (float) el->getDoubleAttribute ("mix", 0.85);
-            r.param = (float) el->getDoubleAttribute ("param", 0.5);
-            if (r.end > r.start)
-                loaded.push_back (r);
+            if (el->hasTagName ("EffectSettings"))
+            {
+                const int idx = el->getIntAttribute ("effect", -1);
+                if (idx < 0 || idx >= trazo::kNumEffects)
+                    continue;
+                trazo::EffectSettings settings;
+                settings.mix = (float) el->getDoubleAttribute ("mix", 0.85);
+                settings.params[0] = (float) el->getDoubleAttribute ("p0", 0.5);
+                settings.params[1] = (float) el->getDoubleAttribute ("p1", 0.5);
+                settings.params[2] = (float) el->getDoubleAttribute ("p2", 0.5);
+                setEffectSettings (trazo::effectFromIndex (idx), settings);
+            }
+            else if (el->hasTagName ("Region"))
+            {
+                trazo::Region r;
+                r.effect = trazo::effectFromIndex (el->getIntAttribute ("effect"));
+                r.start = el->getDoubleAttribute ("start");
+                r.end = el->getDoubleAttribute ("end");
+                r.mix = (float) el->getDoubleAttribute ("mix", 0.85);
+                // V2 guardaba un solo "param": va al primer parametro y
+                // el resto queda en el default del efecto.
+                const auto defaults = trazo::defaultSettings (r.effect);
+                r.params = defaults.params;
+                r.params[0] = (float) el->getDoubleAttribute (
+                    "p0", el->getDoubleAttribute ("param", defaults.params[0]));
+                r.params[1] = (float) el->getDoubleAttribute ("p1", defaults.params[1]);
+                r.params[2] = (float) el->getDoubleAttribute ("p2", defaults.params[2]);
+                if (r.end > r.start)
+                    loaded.push_back (r);
+            }
         }
         setRegions (std::move (loaded));
     }

@@ -10,7 +10,7 @@
 #include <thread>
 #include <vector>
 
-// TRAZO V2: sin arrastrar clips.
+// TRAZO V3: sin arrastrar clips, ajustes por efecto y carga de audio.
 // 1) Primera pasada: el DAW reproduce y TRAZO captura la voz con la posicion
 //    exacta del proyecto (samples + PPQ + BPM).
 // 2) El usuario pinta zonas de efecto sobre la onda capturada.
@@ -38,7 +38,7 @@ public:
     bool producesMidi() const override { return false; }
     bool isMidiEffect() const override { return false; }
     // Cola maxima de los efectos (reverb/delay) para el bounce del DAW.
-    double getTailLengthSeconds() const override { return 2.8; }
+    double getTailLengthSeconds() const override { return 4.0; }
 
     int getNumPrograms() override { return 1; }
     int getCurrentProgram() override { return 0; }
@@ -65,6 +65,20 @@ public:
     // Segundos del playhead relativos al inicio de la captura; -1 si no aplica.
     double getPlayheadOffsetSeconds() const;
     void clearCapture();
+
+    // ---- Carga directa de audio (arrastrar archivo / Cargar audio) ----
+    // Instala el audio como captura ya bloqueada, ubicada en startPpq.
+    // Se llama desde el hilo de mensajes; nunca realoca el buffer.
+    void loadCaptureAudio (const trazo::StereoBuffer& audio, double startPpq);
+    // Mueve el inicio de la captura a otro compas (alineacion manual).
+    void setCaptureAlignmentPpq (double startPpq);
+    double getCurrentPpq() const { return currentPpq.load(); }
+    double getProjectSampleRate() const { return currentSampleRate; }
+    bool isCaptureFromFile() const { return captureFromFile.load(); }
+
+    // ---- Ajustes recordados por efecto (mix + 3 parametros) ----
+    trazo::EffectSettings getEffectSettings (trazo::Effect) const;
+    void setEffectSettings (trazo::Effect, trazo::EffectSettings);
 
     // ---- Zonas pintadas (persistidas en el proyecto) ----
     std::vector<trazo::Region> getRegions() const;
@@ -102,6 +116,8 @@ private:
     std::atomic<bool> captureArmed { true };
     std::atomic<bool> clearRequested { false };
     std::atomic<bool> wetActive { false };
+    std::atomic<double> currentPpq { -1.0 };
+    std::atomic<bool> captureFromFile { false };
     std::atomic<juce::int64> currentPositionSample { -1 };
     std::atomic<int> captureGeneration { 0 };
 
@@ -128,6 +144,7 @@ private:
 
     mutable std::mutex regionsMutex;
     std::vector<trazo::Region> regions;
+    std::array<trazo::EffectSettings, trazo::kNumEffects> effectSettings;
 
     JUCE_DECLARE_NON_COPYABLE_WITH_LEAK_DETECTOR (TrazoProcessor)
 };
