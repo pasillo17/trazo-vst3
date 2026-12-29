@@ -4,17 +4,26 @@
 #include "TrazoDSP.h"
 
 #include <atomic>
+#include <chrono>
+#include <memory>
 #include <mutex>
+#include <thread>
 #include <vector>
 
-// TRAZO no procesa en tiempo real: escucha la pista mientras el DAW reproduce,
-// guarda la captura con la posicion del proyecto, y el editor pinta efectos
-// sobre esa captura para renderizar un clip .wav arrastrable.
+// TRAZO V2: sin arrastrar clips.
+// 1) Primera pasada: el DAW reproduce y TRAZO captura la voz con la posicion
+//    exacta del proyecto (samples + PPQ + BPM).
+// 2) El usuario pinta zonas de efecto sobre la onda capturada.
+// 3) Un hilo de fondo renderiza el resultado completo (dry + efectos + colas).
+// 4) En las siguientes pasadas, si la posicion del DAW cae dentro del rango
+//    capturado, la salida del plugin ES el render, sincronizado sample a
+//    sample. Fuera de ese rango suena el original intacto.
+// Exportar el clip como WAV queda como opcion secundaria en el editor.
 class TrazoProcessor final : public juce::AudioProcessor
 {
 public:
     TrazoProcessor();
-    ~TrazoProcessor() override = default;
+    ~TrazoProcessor() override;
 
     void prepareToPlay (double sampleRate, int samplesPerBlock) override;
     void releaseResources() override {}
@@ -28,7 +37,8 @@ public:
     bool acceptsMidi() const override { return false; }
     bool producesMidi() const override { return false; }
     bool isMidiEffect() const override { return false; }
-    double getTailLengthSeconds() const override { return 0.0; }
+    // Cola maxima de los efectos (reverb/delay) para el bounce del DAW.
+    double getTailLengthSeconds() const override { return 2.8; }
 
     int getNumPrograms() override { return 1; }
     int getCurrentProgram() override { return 0; }
@@ -39,32 +49,82 @@ public:
     void getStateInformation (juce::MemoryBlock& destData) override;
     void setStateInformation (const void* data, int sizeInBytes) override;
 
-    // ---- Captura (hilo de audio escribe, editor lee) ----
-    // Copia lo capturado hasta ahora. Devuelve false si todavia no hay nada.
+    // ---- Captura y estado (el editor lee, nunca bloquea el audio) ----
     bool getCaptureSnapshot (trazo::StereoBuffer& out) const;
     double getCaptureDurationSeconds() const;
     double getDetectedBpm() const { return detectedBpm.load(); }
+    double getCaptureBpm() const { return captureBpm.load(); }
     double getCaptureStartPpq() const { return captureStartPpq.load(); }
+    int getTimeSignatureNumerator() const { return timeSigNumerator.load(); }
     bool isTransportPlaying() const { return transportPlaying.load(); }
+    bool isCaptureArmed() const { return captureArmed.load(); }
+    bool isWetActive() const { return wetActive.load(); }
+    bool isRenderReady() const { return renderReady.load(); }
+    bool isRenderPending() const { return renderPending.load(); }
+    bool hasCapture() const { return capturedSamples.load() > 0; }
+    // Segundos del playhead relativos al inicio de la captura; -1 si no aplica.
+    double getPlayheadOffsetSeconds() const;
     void clearCapture();
 
-    // ---- Zonas pintadas (las guarda el procesador para persistir en el proyecto) ----
+    // ---- Zonas pintadas (persistidas en el proyecto) ----
     std::vector<trazo::Region> getRegions() const;
+    // Guarda las zonas, bloquea la captura si ya hay una y pide re-render.
     void setRegions (std::vector<trazo::Region> newRegions);
+    void requestRender();
 
 private:
-    static constexpr double maxCaptureSeconds = 300.0; // 5 minutos
+    struct RenderedClip
+    {
+        trazo::StereoBuffer audio;          // dry + efectos + colas
+        juce::int64 startSample = -1;       // posicion en el proyecto
+    };
 
-    juce::AudioBuffer<float> capture;      // prealocado en prepareToPlay
+    static constexpr double maxCaptureSeconds = 300.0; // 5 minutos
+    static constexpr int crossfadeSamples = 128;       // bordes sin clicks
+
+    void renderWorkerLoop();
+    void publishClip (std::shared_ptr<const RenderedClip> clip);
+
+    // Captura: prealocada en prepareToPlay, solo el hilo de audio la escribe
+    // (y solo mientras captureArmed). El render la lee con chequeo de
+    // generacion para descartar copias torn si algo cambio en el medio.
+    juce::AudioBuffer<float> capture;
+    // Solo protege la realocacion en prepareToPlay contra las copias del
+    // hilo de render y del editor. El hilo de audio nunca lo toma.
+    mutable std::mutex captureBufferMutex;
     std::atomic<int> capturedSamples { 0 };
-    std::atomic<double> detectedBpm { 120.0 };
+    std::atomic<juce::int64> captureStartSample { -1 };
     std::atomic<double> captureStartPpq { 0.0 };
+    std::atomic<double> captureBpm { 0.0 };
+    std::atomic<double> detectedBpm { 120.0 };
+    std::atomic<int> timeSigNumerator { 4 };
     std::atomic<bool> transportPlaying { false };
+    std::atomic<bool> captureArmed { true };
     std::atomic<bool> clearRequested { false };
+    std::atomic<bool> wetActive { false };
+    std::atomic<juce::int64> currentPositionSample { -1 };
+    std::atomic<int> captureGeneration { 0 };
 
     // Solo hilo de audio:
     juce::int64 expectedNextPosition = -1;
+    bool wasPlaying = false;
+    float wetGain = 0.0f;
+    std::shared_ptr<const RenderedClip> audioClipCache;
     double currentSampleRate = 44100.0;
+
+    // Render publicado: el hilo de fondo escribe, el de audio lee con
+    // try_lock (nunca bloquea; si falla usa su copia cacheada).
+    mutable std::mutex publishMutex;
+    std::shared_ptr<const RenderedClip> publishedClip;
+    std::atomic<bool> renderReady { false };
+    std::atomic<bool> renderPending { false };
+
+    // Pedidos de render con debounce (atomics: se piden desde cualquier hilo).
+    std::atomic<bool> renderDirty { false };
+    std::atomic<juce::int64> lastRenderRequestMs { 0 };
+    std::atomic<int> regionsVersion { 0 };
+    std::thread renderThread;
+    std::atomic<bool> stopWorker { false };
 
     mutable std::mutex regionsMutex;
     std::vector<trazo::Region> regions;
