@@ -106,6 +106,7 @@ public:
     // Mueve el inicio de la captura a otro compas (alineacion manual).
     void setCaptureAlignmentPpq (double startPpq);
     double getCurrentPpq() const { return currentPpq.load(); }
+    bool hasCurrentPpq() const { return currentPpqKnown.load(); }
     double getProjectSampleRate() const { return currentSampleRate; }
     bool isCaptureFromFile() const { return captureFromFile.load(); }
 
@@ -182,6 +183,10 @@ private:
     // rebase/carga/olvido ocurren en fondo con la escritura pausada.
     trazo::TimelineMemory memory;
     void markDirty (juce::int64 start, juce::int64 end);
+    // V21: recorta vacio inicial del lienzo y realinea ppq si
+    // quedo desfasado del origen en samples (bug V20). Requiere
+    // captureBufferMutex tomado; corre zonas lo mismo.
+    void normalizeMemoryLocked();
     void endCaptureSegment();
     // Solo protege la realocacion en prepareToPlay contra las copias del
     // hilo de render y del editor. El hilo de audio nunca lo toma.
@@ -197,6 +202,8 @@ private:
     std::atomic<bool> clearRequested { false };
     std::atomic<bool> wetActive { false };
     std::atomic<double> currentPpq { -1.0 };
+    std::atomic<bool> currentPpqKnown { false };
+    std::atomic<bool> captureHasOrigin { false };
     std::atomic<bool> captureFromFile { false };
     std::atomic<juce::int64> currentPositionSample { -1 };
     std::atomic<int> captureGeneration { 0 };
@@ -211,6 +218,7 @@ private:
 
     // Solo hilo de audio:
     juce::int64 expectedNextPosition = -1;
+    bool expectedNextKnown = false;
     bool wasPlaying = false;
     float wetGain = 0.0f;    // ganancia del render (MIX)
     float deltaGain = 0.0f;  // ganancia del delta

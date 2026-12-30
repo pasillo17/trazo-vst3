@@ -8,7 +8,7 @@
 #include <atomic>
 #include <thread>
 
-// Editor V18: hardware analogico argentino (referencia oficial).
+// Editor V22: hardware analogico argentino (referencia oficial).
 // Serif Playfair embebida, guarda diamante, quebracho ancho,
 // toolbar de iconos, transporte preview central, efectos lista
 // 3x4, knobs metalicos con valor separado, VU papel protagonista.
@@ -99,7 +99,8 @@ private:
         void setPreviewPlayhead (double offsetSeconds);
         double duration() const { return durationSeconds; }
         void zoomBy (double factor, double centreSeconds);
-        void zoomFit();
+        void zoomFit(); // encuadra el contenido, no el vacio
+        void applyContentFit();
         bool isZoomed() const { return viewDuration > 0.0; }
         double viewSeconds() const
         {
@@ -143,7 +144,8 @@ private:
 
         std::vector<std::vector<float>> pyramid; // [0]=1ms, [1]=2ms, ...
         double viewStart = 0.0;
-        double viewDuration = 0.0; // 0 = fit
+        double viewDuration = 0.0; // 0 = todo el lienzo
+        bool fitMode = true; // V21: Fit sigue al contenido
         double durationSeconds = 0.0;
         double bpm = 0.0;
         double startPpq = 0.0;
@@ -308,7 +310,8 @@ private:
     int sideCheekPx = 24, headerPx = 74, footerPx = 32;
     juce::Rectangle<int> effectsPanel, paramsPanel, outputPanel;
     juce::String lastTempoText;
-    juce::Image guardaCache; // franja guarda pampas, se rehace al resize
+    juce::Image guardaCache;
+    juce::Image noiseCache; // V22 textura procedural 128x128 // franja guarda pampas, se rehace al resize
     bool pendingKnobSync = false;
     bool lastPreviewPlaying = false;
     double lastPreviewStartSeconds = 0.0;

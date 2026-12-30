@@ -1891,6 +1891,97 @@ int main()
         if (! hasFilo || ! hasConsonante || ! hasPulperia) ++failures;
     }
 
+
+    // ---- V21: origen negativo, rebase sin vacio, Fit, regla ----
+    {
+        // Formato compas.tiempo con piso: nada de "-23.-3".
+        const auto f1 = trazo::formatBarBeat (16.0, 4);
+        const auto f2 = trazo::formatBarBeat (-0.1, 4);
+        const auto f3 = trazo::formatBarBeat (-90.0, 4);
+        const auto f4 = trazo::formatBarBeat (0.0, 4);
+        std::printf ("V21 FORMATO %s %s %s %s\n",
+                     f1.c_str(), f2.c_str(), f3.c_str(), f4.c_str());
+        if (f1 != "5.1" || f2 != "0.4" || f3 != "-22.3" || f4 != "1.1")
+            ++failures;
+        // Regla adaptativa: vista amplia etiqueta cada 4/8.
+        if (trazo::rulerLabelStepBars (80.0) != 1) ++failures;
+        if (trazo::rulerLabelStepBars (40.0) != 2) ++failures;
+        if (trazo::rulerLabelStepBars (20.0) != 4) ++failures;
+        if (trazo::rulerLabelStepBars (10.0) != 8) ++failures;
+        if (trazo::rulerLabelStepBars (4.0) != 16) ++failures;
+        // Grilla escasa: subdivisiones solo de cerca.
+        if (trazo::gridStepBeats (200.0, 4) != 0.25) ++failures;
+        if (trazo::gridStepBeats (60.0, 4) != 1.0) ++failures;
+        if (trazo::gridStepBeats (10.0, 4) != 4.0) ++failures;
+        if (trazo::gridStepBeats (5.0, 4) != 8.0) ++failures;
+        if (trazo::gridStepBeats (2.0, 4) != 16.0) ++failures;
+        // Fit al contenido: lienzo 78 s con contenido 40-50 s.
+        const auto fit = trazo::contentFitRange (
+            { { 40.0, 50.0 } }, { { 44.0, 45.0 } }, 78.0, 1.26);
+        std::printf ("V21 FIT %.2f-%.2f de 78 s\n", fit.first, fit.second);
+        if (fit.first > 39.0 || fit.second < 51.0
+            || fit.second - fit.first > 14.0) ++failures;
+        const auto fitEmpty = trazo::contentFitRange ({}, {}, 10.0, 1.0);
+        if (fitEmpty.first != 0.0 || fitEmpty.second != 10.0) ++failures;
+
+        // Origen negativo legitimo: escribir antes del compas 1
+        // no resetea el origen ni desalinea lo ya grabado.
+        trazo::TimelineMemory neg;
+        neg.init ((std::int64_t) (sr * 60), sr);
+        neg.setOrigin (-(std::int64_t) (sr * 2), -4.0, 120.0);
+        std::vector<float> a ((std::size_t) (sr * 2), 0.5f);
+        std::vector<float> b ((std::size_t) (sr * 2), -0.5f);
+        neg.write (-(std::int64_t) (sr * 2), a.data(), a.data(),
+                   (int) a.size(), 64);
+        neg.endSegment (64);
+        neg.write (0, b.data(), b.data(), (int) b.size(), 64);
+        neg.endSegment (64);
+        std::printf ("V21 ORIGEN NEG origin=%lld ppq=%.1f a=%.2f b=%.2f\n",
+                     (long long) neg.originSample(), neg.originPpq(),
+                     neg.sample (0, (std::int64_t) (sr * 1)),
+                     neg.sample (0, (std::int64_t) (sr * 3)));
+        if (! neg.hasOrigin()) ++failures;
+        if (neg.originSample() != -(std::int64_t) (sr * 2)) ++failures;
+        if (std::abs (neg.sample (0, (std::int64_t) (sr * 1)) - 0.5f) > 0.01f)
+            ++failures;
+        if (std::abs (neg.sample (0, (std::int64_t) (sr * 3)) + 0.5f) > 0.01f)
+            ++failures;
+        // Persistencia con origen negativo: round-trip conserva.
+        const auto negBlob = neg.encode (96u * 1024u * 1024u);
+        trazo::TimelineMemory negRestored;
+        if (! negRestored.decode (negBlob.data(), negBlob.size(),
+                                  (std::int64_t) (sr * 60)))
+            ++failures;
+        if (! negRestored.hasOrigin()
+            || negRestored.originSample() != neg.originSample()
+            || negRestored.originPpq() != -4.0) ++failures;
+
+        // Headroom viejo: 30 s vacios + contenido. trimLeading
+        // recorta el vacio y cada tramo sigue en su compas.
+        trazo::TimelineMemory old;
+        old.init ((std::int64_t) (sr * 300), sr);
+        old.setOrigin (-(std::int64_t) (sr * 30), -60.0, 120.0);
+        std::vector<float> phrase ((std::size_t) (sr * 4), 0.7f);
+        old.write ((std::int64_t) (sr * 10), phrase.data(),
+                   phrase.data(), (int) phrase.size(), 64);
+        old.endSegment (64);
+        const auto firstStart = old.intervals().front().start;
+        const auto trimmed = old.trimLeading (firstStart);
+        const auto label = trazo::memoryCoverageLabel (
+            old.intervals(), old.originPpq(), 120.0, sr, 4);
+        std::printf ("V21 TRIM recortado=%.1f s extent=%.1f s "
+                     "origenPpq=%.1f etiqueta=%s muestra=%.2f\n",
+                     trimmed / sr, old.extent() / sr,
+                     old.originPpq(), label.c_str(),
+                     old.sample (0, (std::int64_t) (sr * 2)));
+        if (trimmed != firstStart) ++failures;
+        if (old.extent() != (std::int64_t) (sr * 4)) ++failures;
+        if (std::abs (old.originPpq() - 20.0) > 0.01) ++failures;
+        if (label != "6-7") ++failures; // ppq 20 = compas 6
+        if (std::abs (old.sample (0, (std::int64_t) (sr * 2)) - 0.7f) > 0.01f)
+            ++failures;
+    }
+
     std::printf (failures ? "FALLAS: %d\n" : "TODOS LOS EFECTOS OK\n", failures);
     return failures ? 1 : 0;
 }

@@ -16,6 +16,85 @@ Se lee **FACON** sin acento en todas partes (el acento se veía
 corrupto en Ableton), marca **GAUCHO PLUGINS**, y en el header y al
 pie dice **HECHO EN ARGENTINA**.
 
+## Que cambio en la V23
+
+**Boutique Hardware Premium / Ultra-Dark Luxury, puramente
+visual.** Version 0.23.0. DSP, captura/memoria, hilos,
+persistencia, drag & drop, IDs `Trzo`/`Trz1` y estado guardado
+intactos (verificado por checksum: solo UI/LookAndFeel/paint).
+
+- Obsidiana: chasis `#0A0A0D`, paneles `#111115` a `#0E0E12`,
+  visor/medidores `#060609`, display `#050508`. Ruido procedural
+  cacheado al 2% (aluminio anodizado), biseles de luz cenital.
+- Quebracho `#2C1810` a `#180D08` con sombra de contacto y 2
+  tornillos hexagonales de laton vectoriales por lateral.
+  Guarda pampa en relieve de bronce (`#966B38` a `#C59B58`) en
+  el borde superior e inferior de la ventana.
+- 12 pads matriz de hardware con marco metalico: paleta nueva
+  (DELAY esmeralda, DELAY 2 cian, REVERB violeta, REVERSE azul
+  electrico, DOUBLER magenta, OCTAVA indigo, PHONE acero,
+  SCRATCH lima), inactivo tintado 12% con borde 1.2px al 40%,
+  activo con gradiente radial, borde al 100%, glow de 4px y
+  badge de zonas en cobre brillante. Iconos 1.5px rounded.
+- Knobs bronce/titanio: cuerpo `#332B25` a `#141210` con luz
+  arriba-izquierda, anillo biselado en bronce, indicador
+  retroiluminado en el color del efecto, arco con estela
+  luminosa y 11 ticks en bronce.
+- Display de cristal: onda blanca luminosa con micro-filamento
+  y resplandor sutil, silueta gaucha en linea bronce tenue
+  centrada detras de la onda, zonas translucidas 20-25% con
+  gradiente, borde luminoso y manija superior de 3px. La
+  grilla sigue escasa y jerarquica (V21/V22): no vuelve la
+  saturacion de lineas ni los compases negativos inventados;
+  la regla muestra el rango real capturado sin solapar.
+- VU vintage retroiluminado: bezel hundido, esfera radial
+  `#FFF2D8` a `#D9B172`, reflejo de vidrio, aguja ultrafina
+  con sombra y escala completa -20 a +3 dB sin tocar el
+  borde. IN/OUT/DELTA en LED segmentados verde-ambar-rojo
+  con marcas de dB.
+- Segmentados en capsula (Pincel|Goma, MIX|DELTA|ORIGINAL con
+  backlight ambar en el activo real), CAPTURAR ambar con
+  reborde de bronce, drag con texto completo y compas destino
+  real sin truncar. Serif solo logo/titulo de efecto, sans
+  tabular en el resto, tildes UTF-8 seguras.
+
+## Que cambio en la V22
+
+**Obsidiana + pads retroiluminados + knobs con volumen,
+puramente visual** (0.22.0): chasis `#121214`, textura
+procedural, paleta viva por efecto, VU lampara vintage,
+segmentados y tildes. DSP/memoria/drag intactos.
+
+## Que cambio en la V21
+
+**Bug de compases negativos y vista vacia (captura real) + grilla
+escasa.** Version 0.21.0. IDs `Trzo`/`Trz1`, tag `TRAZO`, estado
+guardado (version 16), DSP de efectos, stutter V20 y anti-click
+V19 intactos.
+
+- Causa: el rebase sumaba 30 s de headroom vacio cada vez y un
+  origen negativo se leia como "sin origen", reseteandose y
+  desalineando audio, zonas y regla (compases -23 inventados,
+  onda casi vacia, etiquetas solapadas).
+- Rebase nuevo: solo el extra para caer en inicio de compas
+  (menos de un compas). Origen negativo legitimo (count-in)
+  se respeta; ppq/sample negativos son posicion valida.
+- Al cargar un proyecto viejo se normaliza: se recorta el vacio
+  inicial del lienzo, las zonas corren lo mismo y cada tramo
+  sigue en su compas real; si el ppq quedo desfasado del origen
+  en samples por mas de 8 compases, manda el sample del DAW.
+- Fit y vista inicial encuadran el contenido capturado + zonas
+  con margen, no el vacio. Scrollbar refleja vista/contenido.
+- Regla adaptativa: etiquetas cada 1/2/4/8/16 compases segun
+  zoom, formato compas.tiempo correcto tambien antes del 1,
+  estado con rangos reales ("Memoria: 5-8 capturados").
+- Grilla escasa con jerarquia: compas suave, tiempo apenas,
+  subdivisiones solo con zoom cercano; bandas de 4 compases
+  sutiles; guarda y regla no compiten con onda/zonas.
+- Zonas angostas con ancho minimo visual 8 px, borde/glow y
+  chip sin solapar; subtitulos de drag cortos sin truncar;
+  division de 1 compas como "1C" con tooltip completo.
+
 ## Que cambio en la V20
 
 **STUTTER pulido a fondo + pasada visual con mas vida.**
@@ -735,3 +814,8 @@ Visual Studio 2022 Community (C++) + CMake en PATH, doble clic en
 Nombre, códigos (`Trzo`/`Trz1`) e identidad son propios. Si algún
 día se vende: licencia JUCE y acuerdo VST3 de Steinberg. Pro Tools
 (AAX) fuera de alcance a propósito.
+
+
+## V22 visual obsidiana
+
+Actualizacion puramente visual sobre V21: chasis #121214 con textura procedural, pads de efectos retroiluminados con paleta calibrada, perillas carbon con volumen, zonas luminosas con manija superior, VU lampara vintage con vidrio, medidores LED segmentados, controles segmentados y tildes UTF-8. DSP, captura, memoria, persistencia y drag & drop intactos.

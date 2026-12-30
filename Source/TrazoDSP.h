@@ -1000,6 +1000,72 @@ inline int barForPpq (double ppq, int timeSigNumerator)
     return (int) std::floor (ppq / (double) numerator) + 1;
 }
 
+// "5.1" / "0.4" / "-22.3": division con piso, correcta tambien
+// antes del compas 1 (count-in / pre-roll). V21: el formato viejo
+// con fmod daba "-23.-3".
+inline std::string formatBarBeat (double ppq, int timeSigNumerator)
+{
+    const int numerator = std::max (1, timeSigNumerator);
+    const double barStart = std::floor (ppq / (double) numerator)
+                            * (double) numerator;
+    const int bar = (int) (barStart / (double) numerator) + 1;
+    const int beat = (int) std::floor (ppq - barStart) + 1;
+    return std::to_string (bar) + "." + std::to_string (beat);
+}
+
+// Densidad de la regla segun px por compas: etiquetas cada
+// 1/2/4/8/16 compases, nunca solapadas (V21).
+inline int rulerLabelStepBars (double pxPerBar)
+{
+    if (pxPerBar >= 64.0) return 1;
+    if (pxPerBar >= 34.0) return 2;
+    if (pxPerBar >= 18.0) return 4;
+    if (pxPerBar >= 9.0)  return 8;
+    return 16;
+}
+
+// Paso de la grilla en negras segun zoom: subdivisiones solo de
+// cerca, tiempo de lejos apenas, compas/bloque en vista amplia.
+// Pocas lineas: la onda es la protagonista (V21).
+inline double gridStepBeats (double pxPerBeat, int timeSigNumerator)
+{
+    const int numerator = std::max (1, timeSigNumerator);
+    const double pxPerBar = pxPerBeat * (double) numerator;
+    if (pxPerBeat > 110.0) return 0.25;
+    if (pxPerBeat > 44.0)  return 1.0;
+    if (pxPerBar > 28.0)   return (double) numerator;
+    if (pxPerBar > 14.0)   return (double) numerator * 2.0;
+    return (double) numerator * 4.0;
+}
+
+// Rango de contenido para Fit: cobertura + zonas con margen,
+// sin el vacio del lienzo (headroom de rebase / huecos extremos).
+inline std::pair<double, double> contentFitRange (
+    const std::vector<std::pair<double, double>>& coverage,
+    const std::vector<std::pair<double, double>>& zones,
+    double durationSec, double marginSec)
+{
+    double lo = durationSec, hi = 0.0;
+    for (const auto& iv : coverage)
+        if (iv.second > iv.first)
+        { lo = std::min (lo, iv.first); hi = std::max (hi, iv.second); }
+    for (const auto& z : zones)
+        if (z.second > z.first)
+        { lo = std::min (lo, z.first); hi = std::max (hi, z.second); }
+    if (hi <= lo || durationSec <= 0.0)
+        return { 0.0, std::max (0.0, durationSec) };
+    lo = std::max (0.0, lo - std::max (0.0, marginSec));
+    hi = std::min (durationSec, hi + std::max (0.0, marginSec));
+    if (hi - lo < 0.25) // gesto minimo: dar aire alrededor
+    {
+        const double mid = 0.5 * (lo + hi);
+        lo = std::max (0.0, mid - 0.125);
+        hi = std::min (durationSec, lo + 0.25);
+        lo = std::max (0.0, hi - 0.25);
+    }
+    return { lo, hi };
+}
+
 namespace detail
 {
     inline float clamp01 (float v) { return std::max (0.0f, std::min (1.0f, v)); }
@@ -1332,6 +1398,7 @@ public:
         extent_ = 0;
         covered_ = 0;
         originSample_ = -1;
+        hasOrigin_ = false;
         originPpq_ = 0.0;
         bpm_ = 0.0;
         segmentActive_ = false;
@@ -1344,12 +1411,18 @@ public:
     std::int64_t coveredSamples() const { return covered_; }
     bool hasAudio() const { return covered_ > 0; }
     std::int64_t originSample() const { return originSample_; }
+    // V21: el origen puede ser negativo legitimo (pre-roll antes
+    // del compas 1); hasOrigin_ separa eso de "sin origen". Antes
+    // origin<0 se leia como vacio y el origen se reseteaba solo,
+    // desalineando audio, zonas y regla (compases -23 inventados).
+    bool hasOrigin() const { return hasOrigin_; }
     double originPpq() const { return originPpq_; }
     double bpm() const { return bpm_; }
     void setOrigin (std::int64_t sample, double ppq, double bpm)
     {
         originSample_ = sample;
-        if (ppq >= 0.0) originPpq_ = ppq;
+        hasOrigin_ = true;
+        if (std::isfinite (ppq)) originPpq_ = ppq;
         if (bpm > 0.0) bpm_ = bpm;
     }
     void setOriginPpq (double ppq) { originPpq_ = ppq; }
@@ -1363,6 +1436,7 @@ public:
         extent_ = 0;
         covered_ = 0;
         originSample_ = -1;
+        hasOrigin_ = false;
         segmentActive_ = false;
     }
 
@@ -1387,10 +1461,13 @@ public:
     int write (std::int64_t songPos, const float* left, const float* right,
                int numSamples, int fadeSamples)
     {
-        if (! ready() || numSamples <= 0 || songPos < 0)
+        if (! ready() || numSamples <= 0)
             return 0;
-        if (originSample_ < 0)
+        if (! hasOrigin_)
+        {
             originSample_ = songPos;
+            hasOrigin_ = true;
+        }
         const std::int64_t rel = songPos - originSample_;
         if (rel < 0)
             return (int) rel; // falta rebase hacia atras
@@ -1488,8 +1565,43 @@ public:
         std::fill (coverage_.begin(), coverage_.begin() + (long) amount,
                    (std::uint8_t) 0);
         extent_ += amount;
-        if (originSample_ >= 0)
-            originSample_ -= amount;
+        if (hasOrigin_)
+            originSample_ -= amount; // puede quedar negativo: ok
+        return amount;
+    }
+
+    // Recorta vacio al principio del lienzo (headroom de rebase
+    // viejo): corre audio/cobertura a la izquierda y adelanta el
+    // origen la misma cantidad, asi cada tramo sigue en su compas
+    // real. Devuelve samples recortados. Hilo de fondo.
+    std::int64_t trimLeading (std::int64_t amount)
+    {
+        amount = std::max<std::int64_t> (0,
+                     std::min (amount, extent_));
+        if (amount <= 0)
+            return 0;
+        endSegment (0);
+        for (auto& c : canvas_.ch)
+        {
+            std::move (c.begin() + (long) amount,
+                       c.begin() + (long) extent_, c.begin());
+            std::fill (c.begin() + (long) (extent_ - amount),
+                       c.begin() + (long) extent_, 0.0f);
+        }
+        std::move (coverage_.begin() + (long) amount,
+                   coverage_.begin() + (long) extent_,
+                   coverage_.begin());
+        std::fill (coverage_.begin() + (long) (extent_ - amount),
+                   coverage_.begin() + (long) extent_,
+                   (std::uint8_t) 0);
+        extent_ -= amount;
+        if (hasOrigin_)
+        {
+            originSample_ += amount;
+            if (bpm_ > 0.0 && sampleRate_ > 0.0)
+                originPpq_ += (double) amount / sampleRate_
+                              * bpm_ / 60.0;
+        }
         return amount;
     }
 
@@ -1586,8 +1698,9 @@ public:
             }
         }
         next.extent_ = newExtent;
-        next.originSample_ = originSample_ >= 0
+        next.originSample_ = hasOrigin_
             ? (std::int64_t) std::llround (originSample_ * ratio) : -1;
+        next.hasOrigin_ = hasOrigin_;
         next.originPpq_ = originPpq_;
         next.bpm_ = bpm_;
         *this = std::move (next);
@@ -1696,6 +1809,7 @@ public:
             return false;
         init (capacitySamples, sr);
         originSample_ = origin;
+        hasOrigin_ = chunks > 0; // origen negativo guardado = valido
         originPpq_ = ppq;
         bpm_ = bpm;
         for (std::uint32_t k = 0; k < chunks; ++k)
@@ -1735,6 +1849,7 @@ private:
     std::int64_t extent_ = 0;
     std::int64_t covered_ = 0;
     std::int64_t originSample_ = -1;
+    bool hasOrigin_ = false;
     double originPpq_ = 0.0;
     double bpm_ = 0.0;
     double sampleRate_ = 44100.0;

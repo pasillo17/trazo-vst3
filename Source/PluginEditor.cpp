@@ -1,6 +1,6 @@
 #include "PluginEditor.h"
 
-// FACON V20 (GAUCHO PLUGINS) - HECHO EN ARGENTINA.
+// FACON V23 (GAUCHO PLUGINS) - HECHO EN ARGENTINA.
 // Referencia oficial: hardware analogico argentino. Serif
 // Playfair embebida, guarda diamante, quebracho ancho, toolbar
 // de iconos, transporte preview central, efectos lista 3x4,
@@ -29,14 +29,20 @@ namespace
     // color de FX (el ambar se confundia con el SWELL). Solo
     // varia el brillo con la energia; los efectos pintan encima
     // en sus colores y se diferencian de la voz de un vistazo.
-    const juce::Colour waveInk   { 0xfff7e7c6 }; // crema clara V18
-    const juce::Colour waveLow   { 0xffcbb590 };
+    const juce::Colour waveInk   { 0xfff8fafc }; // blanco luminoso V23
+    const juce::Colour waveLow   { 0xffcbd5e1 };
     const juce::Colour waveHot   { 0xfffffbf0 };
 
     juce::Font font (float height, bool bold = false, float kerning = 0.0f)
     { return gaucho::font (height, bold, kerning); }
     juce::Font monoFont (float height, bool bold = false, float kerning = 0.0f)
     { return gaucho::monoFont (height, bold, kerning); }
+    // V22 tildes seguras: UTF-8 explicito, nunca String(const char*)
+    // con bytes altos (causa historica del FACON corrupto).
+    juce::String utf8 (const char* text)
+    { return juce::String (juce::CharPointer_UTF8 (text)); }
+    juce::String compasWord()
+    { return utf8 ("comp\xc3\xa1" "s"); }
 
     // Picos cada 1 ms de un buffer (para carga de archivo).
     std::vector<float> peaksFromBuffer (const trazo::StereoBuffer& buffer)
@@ -95,7 +101,7 @@ namespace
         const float x = r.getX(), y = r.getY();
         const float w = r.getWidth(), h = r.getHeight();
         const float midY = r.getCentreY();
-        const juce::PathStrokeType stroke (2.3f, juce::PathStrokeType::curved,
+        const juce::PathStrokeType stroke (1.5f, juce::PathStrokeType::curved,
                                            juce::PathStrokeType::rounded);
         g.setColour (colour);
         auto line = [&] (juce::Point<float> a, juce::Point<float> b)
@@ -154,7 +160,7 @@ namespace
                     g.setColour (colour.withAlpha (1.0f - 0.22f * (float) i));
                     const float bh = h * heights[i];
                     g.fillRoundedRectangle (x + w * (0.08f + 0.25f * (float) i),
-                                            midY - bh * 0.5f, 3.4f, bh, 1.7f);
+                                            midY - bh * 0.5f, 1.5f, bh, 0.75f);
                 }
                 break;
             }
@@ -169,11 +175,11 @@ namespace
                     g.setColour (colour.withAlpha (1.0f - 0.25f * (float) i));
                     g.fillRoundedRectangle (x + w * (0.04f + 0.30f * (float) i),
                                             midY - h * 0.34f - bh * 0.5f,
-                                            3.4f, bh, 1.7f);
+                                            1.5f, bh, 0.75f);
                     g.setColour (colour.withAlpha (0.75f - 0.22f * (float) i));
                     g.fillRoundedRectangle (x + w * (0.19f + 0.30f * (float) i),
                                             midY + h * 0.34f - bh * 0.5f,
-                                            3.4f, bh, 1.7f);
+                                            1.5f, bh, 0.75f);
                 }
                 break;
             }
@@ -211,7 +217,7 @@ namespace
                 // Barras repetidas iguales, como el corte al tempo.
                 for (int i = 0; i < 4; ++i)
                     g.fillRoundedRectangle (x + w * (0.06f + 0.26f * (float) i),
-                                            y + h * 0.14f, 4.2f, h * 0.72f, 2.0f);
+                                            y + h * 0.14f, 1.5f, h * 0.72f, 0.75f);
                 break;
             }
             case trazo::Effect::Tape:
@@ -219,7 +225,7 @@ namespace
                 // Carrete de cinta con buje y radios.
                 const auto reel = juce::Rectangle<float> (h, h)
                                       .withCentre (r.getCentre());
-                g.drawEllipse (reel.reduced (1.2f), 2.3f);
+                g.drawEllipse (reel.reduced (1.2f), 1.5f);
                 g.fillEllipse (reel.getCentreX() - 2.4f,
                                reel.getCentreY() - 2.4f, 4.8f, 4.8f);
                 for (int i = 0; i < 3; ++i)
@@ -290,7 +296,7 @@ namespace
                 // Disco con flechas vaiven: la bandeja va y viene.
                 const auto disc = juce::Rectangle<float> (h, h)
                                       .withCentre ({ x + w * 0.34f, midY });
-                g.drawEllipse (disc.reduced (1.2f), 2.3f);
+                g.drawEllipse (disc.reduced (1.2f), 1.5f);
                 g.fillEllipse (disc.getCentreX() - 2.2f,
                                disc.getCentreY() - 2.2f, 4.4f, 4.4f);
                 line ({ x + w * 0.62f, y + h * 0.30f },
@@ -442,7 +448,12 @@ juce::Colour TrazoEditor::colourForEffect (trazo::Effect e)
 void TrazoEditor::EffectPill::paint (juce::Graphics& g)
 {
     auto bounds = getLocalBounds().toFloat().reduced (2.0f);
-    const float radius = 8.0f; // fila de lista V18, no pildora
+    const float radius = 8.0f; // pad matriz hardware V23
+    // Marco de metal oscuro empotrado alrededor del pad.
+    g.setColour (juce::Colours::black.withAlpha (0.55f));
+    g.fillRoundedRectangle (bounds.expanded (1.5f), radius + 1.5f);
+    g.setColour (gaucho::bronzeDark.withAlpha (0.35f));
+    g.drawRoundedRectangle (bounds.expanded (1.0f), radius + 1.0f, 1.0f);
     // Sombra de asiento: la pildora apoya sobre el panel.
     g.setColour (juce::Colours::black.withAlpha (0.30f));
     g.fillRoundedRectangle (bounds.translated (0.0f, 2.0f), radius);
@@ -450,17 +461,17 @@ void TrazoEditor::EffectPill::paint (juce::Graphics& g)
     {
         // Activa: llena del color del efecto, con su glow propio
         // y brillo superior de cristal.
-        g.setColour (colour.withAlpha (0.42f));
-        g.fillRoundedRectangle (bounds.expanded (3.5f), radius + 2.5f);
-        juce::ColourGradient grad (colour.brighter (0.18f),
-                                   bounds.getCentreX(), bounds.getY(),
-                                   colour.darker (0.14f),
-                                   bounds.getCentreX(), bounds.getBottom(),
-                                   false);
+        g.setColour (colour.withAlpha (0.22f));
+        g.fillRoundedRectangle (bounds.expanded (4.0f), radius + 3.0f); // glow 4px
+        juce::ColourGradient grad (colour.withAlpha (0.28f),
+                                   bounds.getCentreX(), bounds.getCentreY(),
+                                   colour.withAlpha (0.10f),
+                                   bounds.getRight(), bounds.getBottom(),
+                                   true);
         g.setGradientFill (grad);
         g.fillRoundedRectangle (bounds, radius);
         juce::ColourGradient sheen (
-            juce::Colours::white.withAlpha (0.30f),
+            juce::Colours::white.withAlpha (0.08f),
             bounds.getCentreX(), bounds.getY(),
             juce::Colours::white.withAlpha (0.0f),
             bounds.getCentreX(), bounds.getCentreY(), false);
@@ -468,36 +479,30 @@ void TrazoEditor::EffectPill::paint (juce::Graphics& g)
         g.fillRoundedRectangle (bounds.withHeight (
                                     bounds.getHeight() * 0.52f),
                                 radius);
-        g.setColour (colour.brighter (0.55f).withAlpha (0.95f));
-        g.drawRoundedRectangle (bounds.reduced (0.5f), radius, 1.0f);
+        g.setColour (colour.withAlpha (1.0f));
+        g.drawRoundedRectangle (bounds.reduced (0.75f), radius, 1.5f);
     }
     else
     {
         // Inactiva: cristal oscuro con tinte del efecto, borde e
         // icono en su color; hover levanta la luz.
         const bool hover = isMouseOver();
-        juce::ColourGradient grad (
-            gaucho::panelTop.brighter (hover ? 0.20f : 0.05f),
-            bounds.getCentreX(), bounds.getY(),
-            gaucho::panelBottom, bounds.getCentreX(),
-            bounds.getBottom(), false);
-        g.setGradientFill (grad);
+        g.setColour (gaucho::bgHeader);
         g.fillRoundedRectangle (bounds, radius);
-        g.setColour (colour.withAlpha (hover ? 0.32f : 0.20f));
+        g.setColour (colour.withAlpha (hover ? 0.18f : 0.12f));
         g.fillRoundedRectangle (bounds, radius);
         g.setColour (textMain.withAlpha (hover ? 0.22f : 0.10f));
         g.drawLine (bounds.getX() + radius, bounds.getY() + 1.0f,
                     bounds.getRight() - radius, bounds.getY() + 1.0f,
                     1.0f);
-        g.setColour (colour.withAlpha (hover ? 1.0f : 0.78f));
-        g.drawRoundedRectangle (bounds.reduced (0.5f), radius, 1.0f);
+        g.setColour (colour.withAlpha (hover ? 0.70f : 0.40f));
+        g.drawRoundedRectangle (bounds.reduced (0.6f), radius, 1.2f);
     }
     const float iconH = std::min (26.0f, bounds.getHeight() * 0.78f);
     auto iconArea = juce::Rectangle<float> (28.0f, iconH)
         .withCentre ({ bounds.getX() + 17.0f, bounds.getCentreY() });
-    drawEffectIcon (g, effect, iconArea,
-                    selected ? gaucho::knobIndicator : colour);
-    g.setColour (selected ? gaucho::knobIndicator : textMain);
+    drawEffectIcon (g, effect, iconArea, colour);
+    g.setColour (textMain);
     g.setFont (font (bounds.getWidth() < 112.0f ? 10.0f : 11.5f,
                      true, 0.04f));
     g.drawText (trazo::effectName (effect),
@@ -514,13 +519,16 @@ void TrazoEditor::EffectPill::paint (juce::Graphics& g)
                            bounds.getCentreY() });
         g.setColour (juce::Colours::black.withAlpha (0.25f));
         g.fillRoundedRectangle (badge.translated (0.0f, 1.0f), 8.0f);
-        g.setColour (selected ? gaucho::knobIndicator.withAlpha (0.92f)
-                              : colour.withAlpha (0.92f));
+        juce::ColourGradient badgeGrad (gaucho::bronzeLight,
+                                        badge.getCentreX(), badge.getY(),
+                                        gaucho::bronzeDark,
+                                        badge.getCentreX(),
+                                        badge.getBottom(), false);
+        g.setGradientFill (badgeGrad);
         g.fillRoundedRectangle (badge, 8.0f);
         g.setColour (juce::Colours::white.withAlpha (0.35f));
         g.drawRoundedRectangle (badge.reduced (0.5f), 8.0f, 1.0f);
-        g.setColour (selected ? colour.darker (0.25f)
-                              : gaucho::knobIndicator);
+        g.setColour (gaucho::knobIndicator);
         g.setFont (font (9.0f, true, 0.04f));
         g.drawText (juce::String (zoneCount), badge.toNearestInt(),
                     juce::Justification::centred, false);
@@ -559,8 +567,10 @@ void TrazoEditor::WaveformView::setPeaks (std::vector<float> basePeaks,
                                           double durationSec, double newBpm,
                                           double newStartPpq, int newTimeSig)
 {
-    if (std::abs (durationSec - durationSeconds) > 0.5)
+    if (std::abs (durationSec - durationSeconds) > 0.5 && fitMode)
     {
+        // Vista inicial / Fit: encuadrar contenido cuando lleguen
+        // cobertura y zonas (setCoverage/setRegions re-aplican).
         viewStart = 0.0;
         viewDuration = 0.0;
     }
@@ -571,7 +581,7 @@ void TrazoEditor::WaveformView::setPeaks (std::vector<float> basePeaks,
     pyramid.clear();
     pyramid.push_back (std::move (basePeaks));
     rebuildPyramid();
-    clampView();
+    if (fitMode) applyContentFit(); else clampView();
     invalidate();
 }
 
@@ -601,6 +611,7 @@ void TrazoEditor::WaveformView::setRegions (
 {
     regions = newRegions;
     selected = selectedIndex;
+    if (fitMode) applyContentFit();
     invalidate();
 }
 
@@ -859,7 +870,7 @@ void TrazoEditor::WaveformView::drawSwellGhosts (juce::Graphics& g,
         // Etiqueta: desde donde viene y cuanto crece.
         const int lengthIdx = trazo::swellLengthIndex (r.params[0]);
         auto label = juce::String ("SWELL ")
-            + trazo::swellLengthName (lengthIdx) + " compas";
+            + trazo::swellLengthName (lengthIdx) + " " + compasWord();
         if (std::abs (volumeDb) >= 0.5)
             label += (volumeDb > 0.0 ? " +" : " ")
                      + juce::String (volumeDb, 0) + " dB";
@@ -1040,6 +1051,7 @@ void TrazoEditor::WaveformView::setCoverage (
     if (intervals == coverage)
         return;
     coverage = std::move (intervals);
+    if (fitMode) applyContentFit();
     invalidate();
 }
 
@@ -1070,6 +1082,7 @@ void TrazoEditor::WaveformView::setPlayhead (double offsetSeconds)
     if (isZoomed() && playheadSeconds >= viewStart + viewDuration
         && playheadSeconds <= durationSeconds)
     {
+        fitMode = false;
         viewStart = playheadSeconds;
         clampView();
         invalidate();
@@ -1139,15 +1152,39 @@ void TrazoEditor::WaveformView::zoomBy (double factor, double centreSeconds)
                                          oldView / std::max (0.05, factor));
     const double ratio = oldView > 0.0 ? (centre - viewStart) / oldView : 0.5;
     viewDuration = newView >= durationSeconds ? 0.0 : newView;
+    fitMode = false; // zoom manual: la vista es del usuario
     viewStart = centre - ratio * newView;
     clampView();
     invalidate(); // zoom = redibujar desde la piramide, O(pixels)
 }
 
+void TrazoEditor::WaveformView::applyContentFit()
+{
+    if (durationSeconds <= 0.0)
+        return;
+    std::vector<std::pair<double, double>> zones;
+    for (const auto& r : regions)
+        zones.push_back ({ r.start, r.end });
+    const double margin = bpm > 0.0
+        ? (60.0 / bpm) * timeSigNumerator * 0.5 : 0.5;
+    const auto range = trazo::contentFitRange (
+        coverage, zones, durationSeconds, margin);
+    if (range.second - range.first >= durationSeconds * 0.98)
+    {
+        viewStart = 0.0;
+        viewDuration = 0.0;
+    }
+    else
+    {
+        viewStart = range.first;
+        viewDuration = range.second - range.first;
+    }
+}
+
 void TrazoEditor::WaveformView::zoomFit()
 {
-    viewStart = 0.0;
-    viewDuration = 0.0;
+    fitMode = true;
+    applyContentFit();
     invalidate();
 }
 
@@ -1246,7 +1283,7 @@ void TrazoEditor::WaveformView::rebuildCache()
         juce::ColourGradient radial (gaucho::displayGlow,
                                      full.getCentreX(),
                                      full.getY() + full.getHeight() * 0.6f,
-                                     gaucho::bgDisplay,
+                                     gaucho::displayAbyss,
                                      full.getRight(), full.getBottom(),
                                      true);
         g.setGradientFill (radial);
@@ -1274,28 +1311,26 @@ void TrazoEditor::WaveformView::rebuildCache()
         g.setColour (gaucho::textPrimary.withAlpha (0.09f));
         g.fillRect (full.getX(), full.getY() + 33.0f, full.getWidth(),
                     1.0f);
-        // Grilla de fondo del CSS, mas fina que la musical.
-        g.setColour (gaucho::gridLine.withAlpha (0.55f));
-        for (int i = 1; i < 8; ++i)
-            g.fillRect (full.getX() + full.getWidth() * (float) i / 8.0f,
-                        full.getY(), 1.0f, full.getHeight());
+        // V21: sin grilla decorativa vertical (tantas lineas
+        // confunden); solo horizontales apenas insinuadas.
+        g.setColour (gaucho::gridLine.withAlpha (0.15f));
         for (int i = 1; i < 4; ++i)
             g.fillRect (full.getX(),
                         full.getY() + full.getHeight() * (float) i / 4.0f,
                         full.getWidth(), 1.0f);
-        // Silueta del gaucho, linea fina discreta en la esquina
-        // inferior derecha, bajo la onda (opacidad 0.14).
-        const float silH = juce::jmin (150.0f, full.getHeight() * 0.62f);
+        // Silueta gaucha V23: linea bronce tenue detras de la
+        // onda, centrada en el display de cristal.
+        const float silH = juce::jmin (190.0f, full.getHeight() * 0.72f);
         gaucho::drawGauchoSilhouette (g,
-            { full.getRight() - silH * 0.72f - 18.0f,
-              full.getBottom() - silH - 16.0f, silH * 0.72f, silH },
-            0.14f);
+            { full.getCentreX() - silH * 0.36f,
+              full.getCentreY() - silH * 0.5f, silH * 0.72f, silH },
+            0.10f);
         // Guarda pampa fina en los bordes del display.
         gaucho::drawGuardaStrip (g, { full.getX(), full.getY(),
-                                      full.getWidth(), 12.0f }, 0.16f);
+                                      full.getWidth(), 12.0f }, 0.10f);
         gaucho::drawGuardaStrip (g, { full.getX(),
                                       full.getBottom() - 12.0f,
-                                      full.getWidth(), 12.0f }, 0.16f);
+                                      full.getWidth(), 12.0f }, 0.10f);
         // Esquinas de plateria minimas (V13, pieza de El Pampa):
         // filigrana plata en linea fina, en la cache del display.
         gaucho::drawPlateriaCorners (g, full, 0.15f);
@@ -1347,7 +1382,7 @@ void TrazoEditor::WaveformView::rebuildCache()
                 (blockStartBeat + blockBeats - startPpq) * beatSec);
             const int firstBar = (int) block * 4 + 1;
             const bool alternate = trazo::barBlockForBar (firstBar).alternate;
-            g.setColour ((alternate ? stageB : stageA).withAlpha (0.38f));
+            g.setColour ((alternate ? stageB : stageA).withAlpha (0.08f));
             g.fillRect (std::max (x1, full.getX()), full.getY(),
                         std::min (x2, full.getRight())
                             - std::max (x1, full.getX()),
@@ -1355,7 +1390,7 @@ void TrazoEditor::WaveformView::rebuildCache()
             // Linea divisoria marcada al empezar cada seccion.
             if (x1 > full.getX() + 1.0f && x1 < full.getRight())
             {
-                g.setColour (gaucho::accentAmber.withAlpha (0.20f));
+                g.setColour (gaucho::accentAmber.withAlpha (0.10f));
                 g.fillRect (x1 - 0.5f, full.getY(), 1.0f, full.getHeight());
                 g.setColour (gaucho::textPrimary.withAlpha (0.06f));
                 g.fillRect (x1 + 0.5f, full.getY(), 1.0f, full.getHeight());
@@ -1371,7 +1406,8 @@ void TrazoEditor::WaveformView::rebuildCache()
                         - std::max (iv.first, blockStartSec));
             const bool blockCaptured = coveredSec
                 > (blockEndSec - blockStartSec) * 0.5;
-            if (x1 > full.getX() + 6.0f && x1 < full.getRight() - 6.0f)
+            if (x2 - x1 > 36.0f
+                && x1 > full.getX() + 6.0f && x1 < full.getRight() - 6.0f)
             {
                 juce::Path rombo;
                 rombo.startNewSubPath (x1, 3.0f);
@@ -1396,7 +1432,13 @@ void TrazoEditor::WaveformView::rebuildCache()
             }
             // Etiqueta del bloque en la regla: "9-12", "13-16"...
             const float labelX = std::max (x1, full.getX());
-            if (x2 - labelX > 52.0f)
+            // Etiqueta de bloque solo si entra sin saturar: en
+            // vista amplia, una cada 2/4 bloques (V21).
+            const double pxPerBarLbl = (x2 - x1) / 4.0;
+            const long blockStep = pxPerBarLbl >= 18.0 ? 1
+                                   : pxPerBarLbl >= 9.0 ? 2 : 4;
+            if (x2 - labelX > 52.0f
+                && ((block % blockStep) + blockStep) % blockStep == 0)
             {
                 auto labelPlate = juce::Rectangle<float> (
                     labelX + 8.0f, 4.0f, 44.0f, 15.0f);
@@ -1418,9 +1460,10 @@ void TrazoEditor::WaveformView::rebuildCache()
     {
         const double beatSec = 60.0 / bpm;
         const double pxPerBeat = area.getWidth() * beatSec / view;
-        const double stepBeats = pxPerBeat > 90.0 ? 0.25
-                                 : pxPerBeat > 26.0 ? 1.0
-                                 : (double) timeSigNumerator;
+        const double pxPerBar = pxPerBeat * timeSigNumerator;
+        const double stepBeats = trazo::gridStepBeats (
+            pxPerBeat, timeSigNumerator);
+        const int labelStep = trazo::rulerLabelStepBars (pxPerBar);
         const double startBeat = startPpq + viewStart / beatSec;
         const double endBeat = startPpq + (viewStart + view) / beatSec;
         const long first = (long) std::ceil (startBeat / stepBeats - 0.0001);
@@ -1434,20 +1477,22 @@ void TrazoEditor::WaveformView::rebuildCache()
             const bool isBar = isBeat
                 && ((beatInt % timeSigNumerator) + timeSigNumerator)
                        % timeSigNumerator == 0;
+            // Jerarquia clara y escasa: compas suave, tiempo
+            // apenas, subdivisiones solo con zoom cercano.
             g.setColour (gaucho::textPrimary.withAlpha (
-                isBar ? 0.13f : isBeat ? 0.050f : 0.018f));
+                isBar ? 0.038f : isBeat ? 0.015f : 0.006f));
             g.fillRect (x, area.getY(), 1.0f, area.getHeight());
-            if (isBar && pxPerBeat * timeSigNumerator > 34.0)
+            const int barNum = trazo::barForPpq (beat, timeSigNumerator);
+            if (isBar && ((barNum - 1) % labelStep + labelStep)
+                             % labelStep == 0)
             {
-                // Numero de compas bajo la etiqueta del bloque.
-                g.setColour (gaucho::textPrimary.withAlpha (0.88f));
-                g.setFont (monoFont (11.0f, true));
-                g.drawText (juce::String (
-                                trazo::barForPpq (beat, timeSigNumerator)),
-                            (int) x + 5, 17, 40, 13,
+                g.setColour (gaucho::textPrimary.withAlpha (0.82f));
+                g.setFont (monoFont (10.5f, true));
+                g.drawText (juce::String (barNum),
+                            std::max (2, (int) x + 5), 17, 44, 13,
                             juce::Justification::topLeft, false);
             }
-            else if (isBeat && pxPerBeat > 52.0)
+            else if (isBeat && pxPerBeat > 72.0)
             {
                 const long inBar = ((beatInt % timeSigNumerator)
                                     + timeSigNumerator) % timeSigNumerator + 1;
@@ -1456,7 +1501,7 @@ void TrazoEditor::WaveformView::rebuildCache()
                 g.drawText (juce::String (
                                 trazo::barForPpq (beat, timeSigNumerator))
                                 + "." + juce::String (inBar),
-                            (int) x + 4, 18, 40, 12,
+                            std::max (2, (int) x + 4), 18, 40, 12,
                             juce::Justification::topLeft, false);
             }
         }
@@ -1500,6 +1545,7 @@ void TrazoEditor::WaveformView::rebuildCache()
     drawStutterBeforeGhosts (g, area, midY, halfH, false);
 
     // Zonas: bloque de color translucido con nombre. Nada mas.
+    std::vector<juce::Rectangle<float>> drawnChips;
     for (std::size_t i = 0; i < regions.size(); ++i)
     {
         const auto& r = regions[i];
@@ -1509,8 +1555,14 @@ void TrazoEditor::WaveformView::rebuildCache()
             continue;
         const auto colour = colourFor ? colourFor (r.effect) : accent;
         const bool isSelected = (int) i == selected;
-        auto rect = juce::Rectangle<float> (x1, area.getY() + 3.0f,
-                                            std::max (3.0f, x2 - x1),
+        // Ancho minimo visual 8 px centrado en la zona (el timing
+        // no cambia): una zona angosta se ve y se puede clickear.
+        const float zoneW = std::max (8.0f, x2 - x1);
+        const float zoneX = juce::jlimit (area.getX(),
+            std::max (area.getX(), area.getRight() - zoneW),
+            0.5f * (x1 + x2) - zoneW * 0.5f);
+        auto rect = juce::Rectangle<float> (zoneX, area.getY() + 3.0f,
+                                            zoneW,
                                             area.getHeight() - 6.0f);
         // Zona en el color del efecto: relleno translucido +
         // borde firme + chip de su color. Al solaparse, las
@@ -1524,11 +1576,9 @@ void TrazoEditor::WaveformView::rebuildCache()
         g.setColour (juce::Colours::black.withAlpha (0.26f));
         g.fillRoundedRectangle (rect.translated (0.0f, 2.0f), 7.0f);
         juce::ColourGradient crystal (
-            colour.brighter (0.22f).withAlpha (isSelected ? 0.55f
-                                                           : 0.44f),
+            colour.withAlpha (isSelected ? 0.25f : 0.22f),
             rect.getCentreX(), rect.getY(),
-            colour.darker (0.18f).withAlpha (isSelected ? 0.42f
-                                                         : 0.32f),
+            colour.withAlpha (isSelected ? 0.20f : 0.10f),
             rect.getCentreX(), rect.getBottom(), false);
         g.setGradientFill (crystal);
         g.fillRoundedRectangle (rect, 10.0f);
@@ -1545,11 +1595,10 @@ void TrazoEditor::WaveformView::rebuildCache()
                          .withAlpha (isSelected ? 1.0f : 0.95f));
         g.drawRoundedRectangle (rect.reduced (0.5f), 10.0f,
                                 isSelected ? 2.4f : 1.9f);
-        g.setColour (juce::Colours::white.withAlpha (
-            isSelected ? 0.34f : 0.18f));
-        g.drawLine (rect.getX() + 7.0f, rect.getY() + 1.0f,
-                    rect.getRight() - 7.0f, rect.getY() + 1.0f, 1.0f);
-        if (rect.getWidth() > 30.0f)
+        g.setColour (colour.withAlpha (isSelected ? 1.0f : 0.92f));
+        g.fillRoundedRectangle (rect.getX(), rect.getY(),
+                                rect.getWidth(), 3.0f, 1.5f);
+        if (area.getWidth() > 180.0f)
         {
             // Chip siempre legible (auditoria captura V15): ancho
             // por nombre y sujeto al display aunque la zona sea
@@ -1564,6 +1613,13 @@ void TrazoEditor::WaveformView::rebuildCache()
             auto chip = juce::Rectangle<float> (chipX,
                                                 rect.getY() + 6.0f,
                                                 chipW, 21.0f);
+            bool chipClash = false;
+            for (const auto& drawn : drawnChips)
+                if (drawn.intersects (chip.expanded (2.0f, 0.0f)))
+                    chipClash = true;
+            if (! chipClash)
+            {
+            drawnChips.push_back (chip);
             g.setColour (juce::Colours::black.withAlpha (0.34f));
             g.fillRoundedRectangle (chip.translated (0.0f, 1.5f), 9.5f);
             juce::ColourGradient chipGrad (
@@ -1585,6 +1641,7 @@ void TrazoEditor::WaveformView::rebuildCache()
             g.drawText (trazo::effectName (r.effect),
                         chip.withTrimmedLeft (17.0f).toNearestInt(),
                         juce::Justification::centredLeft, false);
+            }
         }
         // SCRATCH V14: zigzag del recorrido adelante-atras sobre
         // la zona, con la misma cuenta que el audio
@@ -1624,7 +1681,7 @@ void TrazoEditor::WaveformView::rebuildCache()
         // la aceleracion. Misma schedule que el audio.
         if (r.effect == trazo::Effect::Stutter
             && ! trazo::isStutterBeforeMode (r.params)
-            && rect.getWidth() > 18.0f)
+            && rect.getWidth() > 7.0f)
         {
             const auto schedule = trazo::stutterSchedule (
                 std::max (0.01, r.end - r.start), bpm, r.params,
@@ -1715,16 +1772,11 @@ void TrazoEditor::WaveformView::rebuildCache()
     // Guarda y silueta sobre las bandas pero bajo la onda: se
     // leen sin tapar zonas ni forma de onda.
     {
-        const float silH = juce::jmin (150.0f, full.getHeight() * 0.62f);
-        gaucho::drawGauchoSilhouette (g,
-            { full.getRight() - silH * 0.72f - 18.0f,
-              full.getBottom() - silH - 16.0f, silH * 0.72f, silH },
-            0.14f);
         gaucho::drawGuardaStrip (g, { full.getX(), full.getY(),
-                                      full.getWidth(), 12.0f }, 0.18f);
+                                      full.getWidth(), 12.0f }, 0.10f);
         gaucho::drawGuardaStrip (g, { full.getX(),
                                       full.getBottom() - 12.0f,
-                                      full.getWidth(), 12.0f }, 0.18f);
+                                      full.getWidth(), 12.0f }, 0.10f);
     }
 
     // Onda blanca neutra: columnas desde la piramide, O(pixels),
@@ -1752,6 +1804,9 @@ void TrazoEditor::WaveformView::rebuildCache()
         }
         g.setColour (ink);
         g.fillRect (x, midY - h, 1.35f, h * 2.0f);
+        // Micro-filamento central luminoso de la onda.
+        g.setColour (waveHot.withAlpha (0.18f + 0.30f * amp));
+        g.fillRect (x + 0.45f, midY - h * 0.92f, 0.45f, h * 1.84f);
         if (amp > 0.55f)
         {
             g.setColour (waveHot.withAlpha (0.55f));
@@ -2188,6 +2243,7 @@ void TrazoEditor::WaveformView::mouseDown (const juce::MouseEvent& e)
         const auto scroll = scrollArea().reduced (10.0f, 3.0f);
         const double ratio = juce::jlimit (0.0, 1.0,
             (double) (e.position.x - scroll.getX()) / scroll.getWidth());
+        fitMode = false;
         viewStart = ratio * durationSeconds - viewSeconds() * 0.5;
         clampView();
         invalidate();
@@ -2220,6 +2276,7 @@ void TrazoEditor::WaveformView::mouseDrag (const juce::MouseEvent& e)
         const auto scroll = scrollArea().reduced (10.0f, 3.0f);
         const double ratio = juce::jlimit (0.0, 1.0,
             (double) (e.position.x - scroll.getX()) / scroll.getWidth());
+        fitMode = false;
         viewStart = ratio * durationSeconds - viewSeconds() * 0.5;
         clampView();
         invalidate();
@@ -2234,6 +2291,7 @@ void TrazoEditor::WaveformView::mouseDrag (const juce::MouseEvent& e)
         }
         if (rulerMoved)
         {
+            fitMode = false;
             viewStart = panStartView
                 - (double) (e.x - panStartX) / waveArea().getWidth()
                       * viewSeconds();
@@ -2338,7 +2396,7 @@ void TrazoEditor::DragClipButton::paint (juce::Graphics& g)
         g.setGradientFill (grad);
         g.fillRoundedRectangle (bounds, radius);
         g.setColour (gaucho::accentAmberHot.withAlpha (0.85f));
-        g.drawRoundedRectangle (bounds.reduced (0.5f), radius, 1.0f);
+        g.drawRoundedRectangle (bounds.reduced (0.75f), radius, 1.5f);
     }
     else if (title.contains ("solo FX"))
     {
@@ -2363,7 +2421,7 @@ void TrazoEditor::DragClipButton::paint (juce::Graphics& g)
         g.fillRoundedRectangle (bounds, radius);
         g.setColour (ready ? juce::Colours::white.withAlpha (0.55f)
                            : panelEdge);
-        g.drawRoundedRectangle (bounds.reduced (0.5f), radius, 1.0f);
+        g.drawRoundedRectangle (bounds.reduced (0.75f), radius, 1.5f);
     }
     else
     {
@@ -2411,19 +2469,30 @@ void TrazoEditor::DragClipButton::paint (juce::Graphics& g)
 
     auto textArea = bounds.withTrimmedLeft (52.0f).reduced (2.0f, 3.0f);
     g.setColour (ink);
-    g.setFont (font (primary ? 12.0f : 11.5f, true, 0.08f));
+    float titleSize = primary ? 12.0f : 11.5f;
+    while (titleSize > 8.5f
+           && juce::GlyphArrangement::getStringWidth (
+                  font (titleSize, true, 0.08f), title)
+                  > textArea.getWidth() - 2.0f)
+        titleSize -= 0.5f;
+    g.setFont (font (titleSize, true, 0.08f));
     g.drawText (title,
                 textArea.withHeight (textArea.getHeight() * 0.55f)
                     .toNearestInt(),
-                juce::Justification::bottomLeft, true);
+                juce::Justification::bottomLeft, false);
     if (subtitle.isNotEmpty())
     {
         g.setColour (ink.withAlpha (0.72f));
-        g.setFont (monoFont (9.0f));
-        g.drawText (subtitle,
-                    textArea.withTrimmedTop (textArea.getHeight() * 0.55f)
-                        .toNearestInt(),
-                    juce::Justification::topLeft, true);
+        auto subArea = textArea.withTrimmedTop (
+            textArea.getHeight() * 0.55f);
+        float subSize = 9.0f;
+        while (subSize > 6.0f
+               && juce::GlyphArrangement::getStringWidth (monoFont (subSize), subtitle)
+                      > subArea.getWidth() - 4.0f)
+            subSize -= 0.5f;
+        g.setFont (monoFont (subSize));
+        g.drawText (subtitle, subArea.toNearestInt(),
+                    juce::Justification::topLeft, false);
     }
     setMouseCursor (ready ? juce::MouseCursor::DraggingHandCursor
                           : juce::MouseCursor::NormalCursor);
@@ -2600,7 +2669,7 @@ TrazoEditor::TrazoEditor (TrazoProcessor& p)
         // Valor separado en naranja, como la referencia V18.
         knobValueLabels[i].setColour (juce::Label::textColourId,
                                       gaucho::accentAmber);
-        knobValueLabels[i].setFont (font (18.0f, true, 0.02f));
+        knobValueLabels[i].setFont (monoFont (17.0f, true));
         knobValueLabels[i].setJustificationType (
             juce::Justification::centred);
         addAndMakeVisible (knobValueLabels[i]);
@@ -2610,7 +2679,10 @@ TrazoEditor::TrazoEditor (TrazoProcessor& p)
     for (int i = 0; i < trazo::kDelayDivisionCount; ++i)
     {
         auto& button = divisionButtons[(std::size_t) i];
-        button.setButtonText (trazo::delayDivisionName (i));
+        // V22: "1 comp." completo, sin truncar.
+        button.setButtonText (i == trazo::kDelayDivisionCount - 1
+                                  ? "1 comp."
+                                  : trazo::delayDivisionName (i));
         button.setClickingTogglesState (true);
         button.setColour (juce::TextButton::buttonOnColourId, gold);
         button.onClick = [this, i]
@@ -2632,7 +2704,7 @@ TrazoEditor::TrazoEditor (TrazoProcessor& p)
     for (int i = 0; i < 3; ++i)
     {
         auto& button = modeButtons[(std::size_t) i];
-        button.setButtonText (trazo::delayModeName (i));
+        button.setButtonText (i == 1 ? juce::String (juce::CharPointer_UTF8 ("Est\xc3\xa9" "reo")) : juce::String (trazo::delayModeName (i)));
         button.setClickingTogglesState (true);
         button.setColour (juce::TextButton::buttonOnColourId, gold);
         button.onClick = [this, i]
@@ -2646,7 +2718,7 @@ TrazoEditor::TrazoEditor (TrazoProcessor& p)
         addAndMakeVisible (button);
     }
     {
-        const char* names[4] = { "Abierto", "Calido", "Telefono", "Oscuro" };
+        const juce::String names[4] = { "Abierto", juce::String (juce::CharPointer_UTF8 ("C\xc3\xa1" "lido")), juce::String (juce::CharPointer_UTF8 ("Tel\xc3\xa9" "fono")), "Oscuro" };
         const double lows[4] = { 20.0, 250.0, 500.0, 350.0 };
         const double highs[4] = { 18000.0, 4500.0, 3000.0, 1800.0 };
         for (int i = 0; i < 4; ++i)
@@ -2673,7 +2745,7 @@ TrazoEditor::TrazoEditor (TrazoProcessor& p)
     {
         auto& button = swellLengthButtons[(std::size_t) i];
         button.setButtonText (juce::String (trazo::swellLengthName (i))
-                              + (i == 3 ? " compas" : ""));
+                              + (i == 3 ? juce::String (juce::CharPointer_UTF8 (" comp\xc3\xa1" "s")) : juce::String()));
         button.setClickingTogglesState (true);
         button.setColour (juce::TextButton::buttonOnColourId, gold);
         button.onClick = [this, i]
@@ -2907,6 +2979,7 @@ TrazoEditor::TrazoEditor (TrazoProcessor& p)
     undoButton.onClick = [this] { undo(); };
     redoButton.onClick = [this] { redo(); };
     captureButton.setColour (juce::TextButton::buttonOnColourId, accent);
+    captureButton.getProperties().set ("capture", true); // reborde bronce V23
     captureButton.setClickingTogglesState (true);
     captureButton.setToggleState (processor.isCaptureArmed(),
                                   juce::dontSendNotification);
@@ -3166,7 +3239,7 @@ void TrazoEditor::setMonitorMode (TrazoProcessor::MonitorMode mode)
 
 void TrazoEditor::updateSnapButton()
 {
-    const char* names[4] = { "Snap off", "Snap compas",
+    const juce::String names[4] = { "Snap off", "Snap " + compasWord(),
                              "Snap tiempo", "Snap 1/16" };
     snapButton.setButtonText (names[juce::jlimit (0, 3, waveform.snapMode)]);
 }
@@ -3186,13 +3259,20 @@ void TrazoEditor::updateDragButtons()
     juce::String fxSub, clipSub;
     if (dragFx.ready)
     {
-        fxSub = "solo lo agregado";
-        clipSub = "voz + efectos";
-        if (dragDropHint.isNotEmpty())
-        {
-            fxSub += " - " + dragDropHint;
-            clipSub += " - " + dragDropHint;
-        }
+        // Texto completo V23 con el compas destino real:
+        // "antes del compas" + numero, o "antes del 1".
+        const auto destino = dragDropHint.isEmpty()
+            ? compasWord()
+            : dragDropHint.startsWith ("antes")
+                  ? utf8 ("comp\xc3\xa1" "s 1")
+                  : dragDropHint.fromFirstOccurrenceOf (" ", false, false)
+                        .isNotEmpty()
+                        ? compasWord() + " "
+                              + dragDropHint.fromFirstOccurrenceOf (
+                                    " ", false, false)
+                        : dragDropHint;
+        fxSub = utf8 ("solo lo agregado - antes del ") + destino;
+        clipSub = utf8 ("voz + efectos - antes del ") + destino;
     }
     else if (regions.empty())
     {
@@ -3635,7 +3715,7 @@ void TrazoEditor::updateKnobLabels()
         const double bpm = processor.getCaptureBpm() > 0.0
             ? processor.getCaptureBpm() : processor.getDetectedBpm();
         title += "  " + juce::String (trazo::swellLengthName (length))
-                 + " compas";
+                 + " " + compasWord();
         if (bpm > 0.0)
             title += "  " + juce::String (
                 trazo::swellLengthBars (length)
@@ -3762,7 +3842,7 @@ void TrazoEditor::updateStatus()
     const int numeratorNow = juce::jmax (1,
         processor.getTimeSignatureNumerator());
     const double ppqNow = processor.getCurrentPpq();
-    const auto section = ppqNow >= 0.0
+    const auto section = processor.hasCurrentPpq()
         ? " - seccion " + juce::String (trazo::barBlockLabel (
               trazo::barForPpq (ppqNow, numeratorNow)))
         : juce::String();
@@ -3802,7 +3882,7 @@ void TrazoEditor::updateStatus()
     else
         text = memoryText.isNotEmpty()
             ? memoryText + " - listo, suena puesto en la pista"
-            : "Listo: play desde el mismo compas y suena con efecto";
+            : "Listo: play desde el mismo " + compasWord() + " y suena con efecto";
 
     // V13: el aviso de falta de aire tambien durante play (antes
     // solo parado; la cola rayada de la V12 ayuda, esto lo dice).
@@ -3816,14 +3896,14 @@ void TrazoEditor::updateStatus()
         statusLabel.setText (text, juce::dontSendNotification);
     }
 
-    const int numerator = juce::jmax (1, processor.getTimeSignatureNumerator());
-    const double startPpq = processor.getCaptureStartPpq();
-    const int bar = (int) std::floor (startPpq / numerator) + 1;
-    const int beatInBar = (int) std::floor (std::fmod (startPpq, numerator)) + 1;
+    // Estado legible: rangos reales capturados, no el origen
+    // crudo del lienzo (V21: nada de "desde compas -23.-3").
     auto alignText = processor.hasCapture()
-        ? "Memoria desde compas " + juce::String (bar) + "." + juce::String (beatInBar)
+        ? (memoryLabel.isNotEmpty()
+               ? "Memoria: " + memoryLabel + " capturados"
+               : juce::String ("Memoria capturada"))
               + (loadedFileName.isNotEmpty() ? "  " + loadedFileName : "")
-        : juce::String ("Inicio -");
+        : juce::String ("Sin memoria todavia");
     if (alignText != lastAlignText)
     {
         lastAlignText = alignText;
@@ -4076,7 +4156,7 @@ void TrazoEditor::loadAudioFile (const juce::File& file)
                                  ? processor.getProjectSampleRate() : 44100.0;
     const double currentPpq = processor.getCurrentPpq();
     const int numerator = juce::jmax (1, processor.getTimeSignatureNumerator());
-    const double startPpq = currentPpq >= 0.0
+    const double startPpq = processor.hasCurrentPpq()
         ? std::floor (currentPpq / numerator) * numerator : 0.0;
     const auto fileName = file.getFileName();
     const int generation = loadGeneration.fetch_add (1) + 1;
@@ -4153,7 +4233,7 @@ void TrazoEditor::nudgeAlignment (double beats)
 {
     if (! processor.hasCapture())
         return;
-    const double startPpq = std::max (0.0, processor.getCaptureStartPpq() + beats);
+    const double startPpq = processor.getCaptureStartPpq() + beats;
     processor.setCaptureAlignmentPpq (startPpq);
     waveform.setTiming (processor.getCaptureBpm() > 0.0
                             ? processor.getCaptureBpm()
@@ -4192,8 +4272,8 @@ void TrazoEditor::prepareExportFilesAsync()
         - std::floor (clipStartPpq / numerator) * numerator;
     const int beat = (int) std::floor (beatInBar) + 1;
     dragDropHint = clipStartPpq < 0.0
-        ? juce::String ("antes del compas 1")
-        : "al compas " + juce::String (bar)
+        ? juce::String ("antes del 1")
+        : compasWord() + " " + juce::String (bar)
               + (beat > 1 ? "." + juce::String (beat) : "");
     const auto where = juce::String (bar)
         + (beat > 1 ? "-" + juce::String (beat) : "");
@@ -4261,6 +4341,25 @@ void TrazoEditor::paint (juce::Graphics& g)
                                       full.getBottom(), false);
         g.setGradientFill (chassis);
         g.fillRect (full);
+        // V22 textura procedural aluminio anodizado, cacheada 128.
+        if (! noiseCache.isValid())
+        {
+            noiseCache = juce::Image (juce::Image::ARGB, 128, 128, true);
+            juce::Random rng (0x4641434f);
+            juce::Image::BitmapData bits (noiseCache,
+                juce::Image::BitmapData::writeOnly);
+            for (int yy = 0; yy < 128; ++yy)
+                for (int xx = 0; xx < 128; ++xx)
+                {
+                    const auto v = (juce::uint8) (110 + rng.nextInt (36));
+                    bits.setPixelColour (xx, yy,
+                        juce::Colour::fromRGBA (v, v, v, 255));
+                }
+        }
+        g.setOpacity (0.02f);
+        g.setFillType (juce::FillType (noiseCache, juce::AffineTransform()));
+        g.fillRect (full);
+        g.setOpacity (1.0f);
     }
 
     // Laterales de quebracho anchos V18 (24 default / 18 minimo):
@@ -4312,8 +4411,62 @@ void TrazoEditor::paint (juce::Graphics& g)
         g.fillRect (side == 0 ? cheek.getRight() - 1.5f : cheek.getX(),
                     0.0f, 1.5f, full.getHeight());
     }
-    g.setColour (gaucho::windowEdge);
-    g.drawRect (full.reduced (0.5f), 1.0f);
+    for (int side = 0; side < 2; ++side)
+    {
+        const float jx = side == 0 ? (float) sideCheekPx
+                                    : full.getRight() - (float) sideCheekPx;
+        juce::ColourGradient shadow (
+            juce::Colours::black.withAlpha (0.45f), jx, 0.0f,
+            juce::Colours::black.withAlpha (0.0f),
+            jx + (side == 0 ? 10.0f : -10.0f), 0.0f, false);
+        g.setGradientFill (shadow);
+        g.fillRect (side == 0 ? jx : jx - 10.0f, 0.0f, 10.0f,
+                    full.getHeight());
+    }
+
+    // Tornillos hexagonales de laton V23: 2 por lateral, en las
+    // esquinas de la madera, vectoriales con ranura y brillo.
+    for (int side = 0; side < 2; ++side)
+        for (float sy : { 18.0f, full.getHeight() - 18.0f })
+        {
+            const float sx = side == 0 ? (float) sideCheekPx * 0.5f
+                : full.getRight() - (float) sideCheekPx * 0.5f;
+            juce::Path hex;
+            for (int k = 0; k < 6; ++k)
+            {
+                const float a = (float) k * 1.0472f + 0.5236f;
+                const juce::Point<float> pt { sx + std::cos (a) * 6.0f,
+                                              sy + std::sin (a) * 6.0f };
+                if (k == 0) hex.startNewSubPath (pt); else hex.lineTo (pt);
+            }
+            hex.closeSubPath();
+            g.setColour (juce::Colours::black.withAlpha (0.55f));
+            g.fillPath (hex, juce::AffineTransform::translation (0.0f, 1.5f));
+            juce::ColourGradient brassGrad (gaucho::bronzeLight,
+                                            sx - 5.0f, sy - 5.0f,
+                                            gaucho::brass.darker (0.45f),
+                                            sx + 5.0f, sy + 5.0f, false);
+            g.setGradientFill (brassGrad);
+            g.fillPath (hex);
+            g.setColour (gaucho::bronzeDark.withAlpha (0.90f));
+            g.strokePath (hex, juce::PathStrokeType (1.0f));
+            g.setColour (juce::Colour (0xff2a1c08).withAlpha (0.85f));
+            g.drawLine (sx - 3.4f, sy, sx + 3.4f, sy, 1.4f);
+            g.setColour (juce::Colours::white.withAlpha (0.35f));
+            g.fillEllipse (sx - 3.0f, sy - 4.2f, 2.4f, 1.6f);
+        }
+    // Guarda pampa en relieve de bronce: borde superior e
+    // inferior de la ventana, con brillo cenital de 1px.
+    gaucho::drawGuardaStrip (g, { (float) sideCheekPx, 0.0f,
+                                  full.getWidth() - (float) sideCheekPx * 2.0f,
+                                  11.0f }, 0.55f);
+    gaucho::drawGuardaStrip (g, { (float) sideCheekPx,
+                                  full.getHeight() - 11.0f,
+                                  full.getWidth() - (float) sideCheekPx * 2.0f,
+                                  11.0f }, 0.55f);
+    g.setColour (juce::Colours::white.withAlpha (0.06f));
+    g.fillRect ((float) sideCheekPx, 0.0f,
+                full.getWidth() - (float) sideCheekPx * 2.0f, 1.0f);
 
     const float innerX = (float) sideCheekPx;
     const float innerW = full.getWidth() - innerX * 2.0f;
@@ -4354,6 +4507,16 @@ void TrazoEditor::paint (juce::Graphics& g)
         sep (zoomFitButton.getRight() + 8);
         sep (mixButton.getX() - 8);
         sep (originalButton.getRight() + 8);
+        auto capsule = [&] (juce::Rectangle<float> r)
+        { gaucho::drawInsetWell (g, r, r.getHeight() * 0.5f, 0.90f); };
+        capsule ({ (float) brushButton.getX() - 3.0f,
+                   (float) brushButton.getY() - 3.0f,
+                   (float) (eraserButton.getRight() - brushButton.getX() + 6),
+                   (float) brushButton.getHeight() + 6.0f });
+        capsule ({ (float) zoomOutButton.getX() - 3.0f,
+                   (float) zoomOutButton.getY() - 3.0f,
+                   (float) (zoomFitButton.getRight() - zoomOutButton.getX() + 6),
+                   (float) zoomOutButton.getHeight() + 6.0f });
         auto monitorWell = juce::Rectangle<float> (
             (float) mixButton.getX() - 3.0f,
             (float) mixButton.getY() - 3.0f,
@@ -4375,7 +4538,7 @@ void TrazoEditor::paint (juce::Graphics& g)
         if (r.isEmpty()) return;
         auto titleArea = r.reduced (16, 9).withHeight (18);
         g.setColour (gaucho::textPrimary.withAlpha (0.92f));
-        g.setFont (gaucho::serifFont (15.0f, 0.06f));
+        g.setFont (font (12.0f, true, 0.14f));
         g.drawText (title, titleArea, juce::Justification::topLeft, false);
         g.setColour (gaucho::copperEdge.withAlpha (0.35f));
         g.fillRect ((float) r.getX() + 16.0f, (float) r.getY() + 31.0f,
@@ -4465,7 +4628,7 @@ void TrazoEditor::paint (juce::Graphics& g)
         };
         // Compas
         g.setColour (textMain);
-        g.setFont (gaucho::serifFont (17.0f));
+        g.setFont (monoFont (15.0f, true));
         g.drawText (juce::String (numerator) + "/4",
                     (int) rightEdge - 52, headerPx / 2 - 12, 52, 24,
                     juce::Justification::centred, false);
@@ -4476,7 +4639,7 @@ void TrazoEditor::paint (juce::Graphics& g)
         g.drawText ("BPM", (int) rightEdge - 140, headerPx / 2 - 11,
                     38, 22, juce::Justification::centredRight, false);
         g.setColour (gaucho::accentAmberHot);
-        g.setFont (gaucho::serifFont (19.0f));
+        g.setFont (monoFont (17.0f, true));
         g.drawText (bpm > 0.0 ? juce::String (juce::roundToInt (bpm))
                               : juce::String ("-"),
                     (int) rightEdge - 98, headerPx / 2 - 13, 36, 26,
@@ -4557,10 +4720,10 @@ void TrazoEditor::paint (juce::Graphics& g)
             g.setColour (gaucho::textPrimary.withAlpha (0.14f));
             g.drawRoundedRectangle (face.expanded (2.5f), 7.0f, 1.0f);
             juce::ColourGradient paper (gaucho::paperTop,
-                                        face.getCentreX(), face.getY(),
-                                        gaucho::paperBottom,
                                         face.getCentreX(),
-                                        face.getBottom(), false);
+                                        face.getBottom(),
+                                        gaucho::paperBottom.darker (0.35f),
+                                        face.getX(), face.getY(), true);
             g.setGradientFill (paper);
             g.fillRoundedRectangle (face, 4.0f);
             juce::ColourGradient paperShade (
@@ -4570,12 +4733,34 @@ void TrazoEditor::paint (juce::Graphics& g)
                 face.getCentreX(), face.getY() + 12.0f, false);
             g.setGradientFill (paperShade);
             g.fillRoundedRectangle (face.withHeight (12.0f), 4.0f);
-            g.setColour (gaucho::woodDark.withAlpha (0.85f));
-            g.drawRoundedRectangle (face.reduced (0.5f), 4.0f, 1.2f);
+            {
+                juce::Graphics::ScopedSaveState clipSave (g);
+                juce::Path faceClip; faceClip.addRoundedRectangle (face, 4.0f);
+                g.reduceClipRegion (faceClip);
+                for (int e = 0; e < 4; ++e)
+                {
+                    juce::ColourGradient inner (
+                        juce::Colours::black.withAlpha (0.38f),
+                        e == 0 ? face.getCentreX() : e == 1 ? face.getCentreX() : e == 2 ? face.getX() : face.getRight(),
+                        e == 0 ? face.getY() : e == 1 ? face.getBottom() : face.getCentreY(),
+                        juce::Colours::black.withAlpha (0.0f),
+                        e == 0 ? face.getCentreX() : e == 1 ? face.getCentreX() : e == 2 ? face.getX() + 8.0f : face.getRight() - 8.0f,
+                        e == 0 ? face.getY() + 8.0f : e == 1 ? face.getBottom() - 8.0f : face.getCentreY(), false);
+                    g.setGradientFill (inner); g.fillRect (face);
+                }
+                juce::Path glass;
+                glass.addTriangle (face.getX(), face.getBottom(),
+                                   face.getX() + face.getWidth() * 0.55f, face.getY(),
+                                   face.getX() + face.getWidth() * 0.85f, face.getY());
+                glass.lineTo (face.getX() + face.getWidth() * 0.30f, face.getBottom());
+                glass.closeSubPath();
+                g.setColour (juce::Colours::white.withAlpha (0.04f));
+                g.fillPath (glass);
+            }
             const juce::Colour tinta { 0xff231a14 };
             const juce::Point<float> pivot { face.getCentreX(),
                                              face.getBottom() + 14.0f };
-            const float radius = face.getHeight() + 8.0f;
+            const float radius = face.getHeight() - 16.0f; // padding: -10/-5 no tocan borde
             auto angleFor = [] (float db)
             { return juce::jmap (db, -20.0f, 3.0f, -0.72f, 0.72f); };
             auto onArc = [&] (float r, float db)
@@ -4593,13 +4778,13 @@ void TrazoEditor::paint (juce::Graphics& g)
             g.strokePath (arc, juce::PathStrokeType (1.4f));
             g.setColour (gaucho::fxStutter);
             g.strokePath (red, juce::PathStrokeType (3.0f));
-            g.setFont (monoFont (10.5f, true));
-            for (int db : { -20, -10, -5, 0, 3 })
+            g.setFont (monoFont (8.5f, true));
+            for (int db : { -20, -15, -10, -7, -5, -3, -1, 0, 1, 2, 3 })
             {
                 g.setColour (db >= 0 ? gaucho::fxStutter : tinta);
                 g.drawLine ({ onArc (radius, (float) db),
                               onArc (radius + 5.0f, (float) db) }, 1.1f);
-                const auto labelPos = onArc (radius + 11.0f, (float) db);
+                const auto labelPos = onArc (radius + 9.0f, (float) db);
                 g.drawText (juce::String (db),
                             juce::Rectangle<float> (24.0f, 10.0f)
                                 .withCentre (labelPos).toNearestInt(),
@@ -4612,9 +4797,13 @@ void TrazoEditor::paint (juce::Graphics& g)
             {
                 juce::Graphics::ScopedSaveState save (g);
                 g.reduceClipRegion (face.toNearestInt());
+                g.setColour (juce::Colours::black.withAlpha (0.28f));
+                g.drawLine ({ pivot.translated (1.5f, 1.5f),
+                              onArc (radius + 2.0f, vuValue)
+                                  .translated (1.5f, 1.5f) }, 1.6f);
                 g.setColour (tinta);
                 g.drawLine ({ pivot, onArc (radius + 2.0f, vuValue) },
-                            1.6f);
+                            1.1f);
             }
             g.setColour (tinta);
             g.fillEllipse (juce::Rectangle<float> (5.0f, 5.0f)
@@ -4640,32 +4829,37 @@ void TrazoEditor::paint (juce::Graphics& g)
                                                           - 22.0f) * 0.5f });
             gaucho::drawInsetWell (g, track, 3.0f);
             g.setColour (gaucho::textPrimary.withAlpha (0.16f));
-            for (int tick = 1; tick < 4; ++tick)
+            g.setFont (monoFont (7.5f));
+            for (auto [db, frac] : { std::pair<const char*, float> { "0", 0.0f },
+                                     { "-6", 0.25f }, { "-12", 0.5f },
+                                     { "-24", 0.75f } })
             {
-                const float ty = track.getY()
-                    + track.getHeight() * (float) tick / 4.0f;
-                g.drawLine (track.getX() - 3.0f, ty,
-                            track.getX() - 1.0f, ty, 1.0f);
-                g.drawLine (track.getRight() + 1.0f, ty,
-                            track.getRight() + 3.0f, ty, 1.0f);
+                const float ty = track.getY() + track.getHeight() * frac;
+                g.setColour (gaucho::textPrimary.withAlpha (0.28f));
+                g.drawLine (track.getX() - 4.0f, ty, track.getX() - 1.0f, ty, 1.0f);
+                g.drawText (db, (int) track.getX() - 24, (int) ty - 5, 19, 10,
+                            juce::Justification::centredRight, false);
             }
             const float level = juce::jlimit (0.0f, 1.0f,
                                               std::pow (levels[i], 0.6f));
             if (level > 0.003f)
             {
-                auto filled = track.withTop (track.getBottom()
-                                             - track.getHeight() * level);
-                g.setColour (gaucho::accentGlow.withAlpha (0.30f));
-                g.fillRoundedRectangle (filled.expanded (2.0f, 0.0f), 4.0f);
-                juce::ColourGradient grad (gaucho::meterLow,
-                                           track.getCentreX(),
-                                           track.getBottom(),
-                                           gaucho::accentAmberHot,
-                                           track.getCentreX(), track.getY(),
-                                           false);
-                grad.addColour (0.55, gaucho::accentAmber);
-                g.setGradientFill (grad);
-                g.fillRoundedRectangle (filled, 3.0f);
+                const int segments = 18;
+                const float segH = track.getHeight() / (float) segments;
+                for (int seg = 0; seg < segments; ++seg)
+                {
+                    const float frac = (float) (seg + 1) / (float) segments;
+                    if (frac > level + 0.02f) break;
+                    auto segRect = juce::Rectangle<float> (
+                        track.getX() + 1.0f,
+                        track.getBottom() - segH * (float) (seg + 1) + 1.0f,
+                        track.getWidth() - 2.0f, segH - 2.0f);
+                    g.setColour ((frac > 0.88f ? gaucho::fxStutter
+                                  : frac > 0.68f ? gaucho::accentAmber
+                                                 : gaucho::fxDelay)
+                                     .withAlpha (0.95f));
+                    g.fillRoundedRectangle (segRect, 1.5f);
+                }
             }
             g.setColour (gaucho::textPrimary.withAlpha (0.90f));
             g.setFont (monoFont (10.0f, true, 0.08f));
@@ -4693,7 +4887,7 @@ void TrazoEditor::paint (juce::Graphics& g)
             11.0f, 0.55f);
         g.setColour (textMuted.withAlpha (0.90f));
         g.setFont (font (9.0f, true, 0.16f));
-        g.drawText ("GAUCHO PLUGINS - HECHO EN ARGENTINA - FACON V20",
+        g.drawText ("GAUCHO PLUGINS - HECHO EN ARGENTINA - FACON V23",
                     getLocalBounds().reduced (sideCheekPx + 16, 0)
                         .removeFromBottom (footerPx),
                     juce::Justification::centredRight, false);
@@ -4745,15 +4939,15 @@ void TrazoEditor::resized()
     {
         auto t = toolbarBounds;
         brushButton.setBounds (t.removeFromLeft (narrow ? 76 : 88)
-                                   .reduced (2, 6));
+                                   .reduced (1, 6));
         eraserButton.setBounds (t.removeFromLeft (narrow ? 66 : 76)
-                                    .reduced (2, 6));
+                                    .reduced (1, 6));
         t.removeFromLeft (8);
         snapButton.setBounds (t.removeFromLeft (narrow ? 92 : 104)
                                   .reduced (2, 6));
-        zoomOutButton.setBounds (t.removeFromLeft (36).reduced (2, 6));
-        zoomInButton.setBounds (t.removeFromLeft (36).reduced (2, 6));
-        zoomFitButton.setBounds (t.removeFromLeft (48).reduced (2, 6));
+        zoomOutButton.setBounds (t.removeFromLeft (36).reduced (1, 6));
+        zoomInButton.setBounds (t.removeFromLeft (36).reduced (1, 6));
+        zoomFitButton.setBounds (t.removeFromLeft (48).reduced (1, 6));
         t.removeFromLeft (10);
         const int alignW = narrow ? 46 : 56;
         alignBarUp.setBounds (t.removeFromRight (alignW).reduced (2, 6));
@@ -4763,9 +4957,9 @@ void TrazoEditor::resized()
         t.removeFromRight (10);
         auto monitor = t.removeFromRight (narrow ? 186 : 216);
         const int mw = monitor.getWidth() / 3;
-        mixButton.setBounds (monitor.removeFromLeft (mw).reduced (2, 6));
-        deltaButton.setBounds (monitor.removeFromLeft (mw).reduced (2, 6));
-        originalButton.setBounds (monitor.reduced (2, 6));
+        mixButton.setBounds (monitor.removeFromLeft (mw).reduced (1, 6));
+        deltaButton.setBounds (monitor.removeFromLeft (mw).reduced (1, 6));
+        originalButton.setBounds (monitor.reduced (1, 6));
         t.removeFromRight (10);
         statusLabel.setBounds (t.reduced (2, 6));
     }

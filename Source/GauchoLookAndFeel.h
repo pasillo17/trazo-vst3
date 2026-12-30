@@ -4,7 +4,8 @@
 #include "BinaryData.h"
 #include "TrazoDSP.h"
 
-// GAUCHO PLUGINS - FACON V18: hardware analogico argentino.
+// GAUCHO PLUGINS - FACON V23: Boutique Hardware Premium /
+// Ultra-Dark Luxury. Obsidiana, bronce y quebracho; solo piel.
 // Design System "Gauchesco Minimalista" (El Pampero) evolucionado
 // a la referencia oficial V18: serif editorial, guarda diamante,
 // quebracho ancho, ambar mas naranja, knobs metalicos.
@@ -16,42 +17,47 @@
 namespace gaucho
 {
     // Paleta de fondos
-    inline const juce::Colour bgChassis   { 0xff211d19 }; // --bg-chassis
-    inline const juce::Colour bgHeader    { 0xff2b2620 }; // --bg-header
-    inline const juce::Colour bgDisplay   { 0xff171310 }; // --bg-display
-    inline const juce::Colour bgKnobWell  { 0xff121110 }; // --bg-knob-well
-    inline const juce::Colour presetBar   { 0xff1f1e1c }; // .preset-bar
-    inline const juce::Colour footer      { 0xff171614 }; // .footer
-    inline const juce::Colour windowEdge  { 0xff33302c }; // borde ventana
-    inline const juce::Colour displayGlow { 0xff33241a }; // radial display
+    inline const juce::Colour bgChassis   { 0xff0a0a0d }; // obsidiana V23
+    inline const juce::Colour bgHeader    { 0xff111115 }; // panel V23
+    inline const juce::Colour bgDisplay   { 0xff060609 }; // visor hundido V23
+    inline const juce::Colour bgKnobWell  { 0xff060609 }; // pozo V23
+    inline const juce::Colour presetBar   { 0xff111115 }; // .preset-bar
+    inline const juce::Colour footer      { 0xff0a0a0d }; // .footer
+    inline const juce::Colour windowEdge  { 0xff0a0a0d }; // borde ventana
+    inline const juce::Colour displayGlow { 0xff1c130c }; // radial display
 
     // Madera lateral (side cheeks de quebracho)
-    inline const juce::Colour woodLight { 0xff8a4b24 }; // --wood-light
-    inline const juce::Colour woodMid   { 0xff5d2f16 }; // --wood-mid
-    inline const juce::Colour woodDark  { 0xff331a0c }; // --wood-dark
+    inline const juce::Colour woodLight { 0xff2c1810 }; // quebracho claro V23
+    inline const juce::Colour woodMid   { 0xff211109 }; // quebracho medio V23
+    inline const juce::Colour woodDark  { 0xff180d08 }; // quebracho oscuro V23
 
     // Acentos y brillos (fuego / mate / cuero)
-    inline const juce::Colour accentAmber    { 0xfff09a3e }; // --accent-amber
+    inline const juce::Colour accentAmber    { 0xfff59e0b }; // ambar V22
     inline const juce::Colour accentAmberHot { 0xffffc987 }; // --accent-amber-hot
     inline const juce::Colour accentGlow =
-        juce::Colour::fromRGBA (240, 154, 62, 115);          // rgba(...,0.35)
+        juce::Colour::fromRGBA (245, 158, 11, 115);          // rgba(...,0.35)
     inline const juce::Colour meterLow { 0xffc06a1e };       // medidor bajo
 
     // V17 glow up: capas de profundidad del mismo sistema. No son
     // colores nuevos de marca: son luz/sombra sobre carbon, hueso
     // y ambar para que cada superficie se lea como un objeto.
-    inline const juce::Colour chassisTop    { 0xff2a2520 };
-    inline const juce::Colour chassisBottom { 0xff151413 };
-    inline const juce::Colour panelTop      { 0xff342d26 };
-    inline const juce::Colour panelBottom   { 0xff1e1a17 };
-    inline const juce::Colour insetTop      { 0xff100f0e };
-    inline const juce::Colour insetBottom   { 0xff1e1c1a };
-    inline const juce::Colour copperEdge    { 0xffd18a52 };
-    inline const juce::Colour paperTop      { 0xfff2ddb0 };
-    inline const juce::Colour paperBottom   { 0xffd9b77f };
+    inline const juce::Colour chassisTop    { 0xff111115 };
+    inline const juce::Colour chassisBottom { 0xff0a0a0d };
+    inline const juce::Colour panelTop      { 0xff111115 };
+    inline const juce::Colour panelBottom   { 0xff0e0e12 };
+    inline const juce::Colour insetTop      { 0xff060609 };
+    inline const juce::Colour insetBottom   { 0xff0e0e12 };
+    inline const juce::Colour copperEdge    { 0xffc59b58 };
+    inline const juce::Colour paperTop      { 0xfffff2d8 };
+    inline const juce::Colour paperBottom   { 0xffd9b172 };
+    // Bronce antiguo / laton V23 (guarda, biseles, tornillos).
+    inline const juce::Colour bronzeDark  { 0xff966b38 };
+    inline const juce::Colour bronzeLight { 0xffc59b58 };
+    inline const juce::Colour brass       { 0xffb8860b };
+    inline const juce::Colour displayAbyss { 0xff050508 };
 
     // Textos y lineas
-    inline const juce::Colour textPrimary   { 0xfff3ead9 }; // --text-primary
+    inline const juce::Colour textPrimary   { 0xffe2e8f0 }; // --text-primary
     inline const juce::Colour textSecondary { 0xffb0a28f }; // --text-secondary
     inline const juce::Colour borderSubtle =
         juce::Colour::fromRGBA (234, 228, 217, 20);          // rgba(...,0.08)
@@ -67,20 +73,20 @@ namespace gaucho
     // con carbon/ambar/hueso y se distinguen de un vistazo en la
     // pildora, la zona pintada y el panel de parametros. Nada de
     // neon: saturacion media, luminosidad pareja sobre el display.
-    inline const juce::Colour fxSwell   { 0xfff09a3e }; // ambar (CSS)
-    inline const juce::Colour fxThrow   { 0xffe07a45 }; // cobre
-    inline const juce::Colour fxDelay   { 0xff84b45e }; // verde salvia
-    inline const juce::Colour fxDelay2  { 0xff25b8b0 }; // turquesa
-    inline const juce::Colour fxReverb  { 0xffa982c9 }; // violeta apagado
-    inline const juce::Colour fxReverse { 0xff6d8fc4 }; // azul acero
-    inline const juce::Colour fxStutter { 0xffd94f45 }; // rojo poncho
-    inline const juce::Colour fxTape    { 0xffd9ae2b }; // ocre/mostaza
-    inline const juce::Colour fxDoubler { 0xffd18496 }; // rosa viejo
-    inline const juce::Colour fxOctave  { 0xff9db4d9 }; // celeste grisaceo
+    inline const juce::Colour fxSwell   { 0xfff59e0b }; // ambar (CSS)
+    inline const juce::Colour fxThrow   { 0xfffb7185 }; // cobre
+    inline const juce::Colour fxDelay   { 0xff10b981 }; // verde salvia
+    inline const juce::Colour fxDelay2  { 0xff06b6d4 }; // turquesa
+    inline const juce::Colour fxReverb  { 0xff8b5cf6 }; // violeta apagado
+    inline const juce::Colour fxReverse { 0xff3b82f6 }; // azul acero
+    inline const juce::Colour fxStutter { 0xffef4444 }; // rojo poncho
+    inline const juce::Colour fxTape    { 0xffeab308 }; // ocre/mostaza
+    inline const juce::Colour fxDoubler { 0xffec4899 }; // rosa viejo
+    inline const juce::Colour fxOctave  { 0xff6366f1 }; // celeste grisaceo
     // V16: PHONE gris medio frio; el hueso anterior se confundia
     // con la onda blanca neutra de la voz.
-    inline const juce::Colour fxPhone   { 0xff828d99 }; // gris frio medio
-    inline const juce::Colour fxScratch { 0xffa9c44e }; // lima apagado
+    inline const juce::Colour fxPhone   { 0xff64748b }; // gris frio medio
+    inline const juce::Colour fxScratch { 0xff84cc16 }; // lima apagado
 
     inline juce::Colour effectColour (trazo::Effect e)
     {
@@ -201,7 +207,8 @@ namespace gaucho
             diamond.lineTo (centre.x, centre.y + r);
             diamond.lineTo (centre.x - r * 1.35f, centre.y);
             diamond.closeSubPath();
-            g.setColour (copperEdge.withAlpha (alpha * (1.15f - scale * 0.5f)));
+            g.setColour ((scale > 0.6f ? bronzeDark : bronzeLight)
+                             .withAlpha (alpha * (1.15f - scale * 0.5f)));
             g.strokePath (diamond, juce::PathStrokeType (1.2f));
         }
         // Escalones del tejido a los lados del diamante.
@@ -241,16 +248,16 @@ namespace gaucho
         // Luz cenital: filo claro arriba, se apaga hacia los lados.
         juce::ColourGradient light (
             textPrimary.withAlpha (0.0f), area.getX(), area.getY(),
-            textPrimary.withAlpha (0.20f), area.getCentreX(), area.getY(),
+            juce::Colours::white.withAlpha (0.08f), area.getCentreX(), area.getY(),
             false);
         light.addColour (1.0, textPrimary.withAlpha (0.0f));
         g.setGradientFill (light);
         g.fillRect (area.getX() + radius, area.getY() + 0.5f,
                     area.getWidth() - radius * 2.0f, 1.0f);
-        g.setColour (borderSubtle);
-        g.drawRoundedRectangle (area.reduced (0.5f), radius, 1.0f);
-        g.setColour (juce::Colours::black.withAlpha (0.28f));
-        g.drawRoundedRectangle (area.reduced (1.5f), radius - 1.0f, 1.0f);
+        // Bisel V23: luz cenital arriba, negro abajo, sin borde gris.
+        g.setColour (juce::Colours::black.withAlpha (0.65f));
+        g.fillRect (area.getX() + radius, area.getBottom() - 1.0f,
+                    area.getWidth() - radius * 2.0f, 1.0f);
     }
 
     // Pozo/inset V17 para lecturas, monitor, medidores y preset:
@@ -269,9 +276,15 @@ namespace gaucho
                                    false);
         g.setGradientFill (grad);
         g.fillRoundedRectangle (area, radius);
-        g.setColour (juce::Colours::black.withAlpha (0.42f * alpha));
-        g.drawRoundedRectangle (area.reduced (0.5f), radius, 1.0f);
-        g.setColour (textPrimary.withAlpha (0.10f * alpha));
+        juce::ColourGradient innerShadow (
+            juce::Colours::black.withAlpha (0.45f * alpha),
+            area.getCentreX(), area.getY(),
+            juce::Colours::black.withAlpha (0.0f),
+            area.getCentreX(), area.getY() + 8.0f, false);
+        g.setGradientFill (innerShadow);
+        g.fillRoundedRectangle (area.withHeight (
+            juce::jmin (8.0f, area.getHeight())), radius);
+        g.setColour (juce::Colours::white.withAlpha (0.05f * alpha));
         g.drawLine (area.getX() + radius, area.getBottom() - 0.5f,
                     area.getRight() - radius, area.getBottom() - 0.5f,
                     1.0f);
@@ -289,7 +302,7 @@ namespace gaucho
         const float cy = strip.getCentreY();
         const float ry = juce::jmin (strip.getHeight() * 0.42f, 5.0f);
         const float tile = 24.0f;
-        g.setColour (accentAmber.withAlpha (alpha));
+        g.setColour (bronzeLight.withAlpha (alpha));
         g.drawLine (strip.getX(), strip.getY() + 0.5f,
                     strip.getRight(), strip.getY() + 0.5f, 1.0f);
         g.drawLine (strip.getX(), strip.getBottom() - 0.5f,
@@ -301,7 +314,7 @@ namespace gaucho
             // original, escalados al alto de la franja.
             const float widths[3]  = { ry * 2.6f, ry * 1.7f, ry * 0.8f };
             const float heights[3] = { ry * 0.55f, ry * 1.15f, ry * 1.9f };
-            g.setColour (accentAmber.withAlpha (alpha * 0.55f));
+            g.setColour (bronzeDark.withAlpha (alpha * 0.75f));
             for (int step = 0; step < 3; ++step)
                 g.fillRect (cx - widths[step] * 0.5f,
                             cy - heights[step] * 0.5f,
@@ -392,7 +405,7 @@ namespace gaucho
         { return juce::Point<float> (x + w * fx, y + h * fy); };
         const juce::PathStrokeType stroke (1.0f, juce::PathStrokeType::curved,
                                            juce::PathStrokeType::rounded);
-        g.setColour (accentAmber.withAlpha (alpha));
+        g.setColour (bronzeDark.withAlpha (alpha));
 
         // Sombrero: ala ancha apenas curva + copa.
         juce::Path hat;
@@ -538,7 +551,7 @@ namespace gaucho
                                .withCentre (centre)
                                .expanded (5.0f));
             // Ticks de PampaUI: 11 marcas plata tenue alrededor.
-            g.setColour (textSecondary.withAlpha (0.55f));
+            g.setColour (bronzeDark.withAlpha (0.55f));
             for (int i = 0; i <= 10; ++i)
             {
                 const float a = startAngle
@@ -568,9 +581,21 @@ namespace gaucho
                 arc.addArc (centre.x - arcR, centre.y - arcR,
                             arcR * 2.0f, arcR * 2.0f,
                             startAngle, angle, true);
-                g.setColour (accentAmber.withAlpha (0.95f));
+                g.setColour (ring.withAlpha (0.28f));
+                g.strokePath (arc, juce::PathStrokeType (9.0f, juce::PathStrokeType::curved, juce::PathStrokeType::rounded));
+                g.setColour (ring.withAlpha (0.95f));
                 g.strokePath (arc, juce::PathStrokeType (
                     5.0f, juce::PathStrokeType::curved,
+                    juce::PathStrokeType::rounded));
+                // Estela luminosa: tramo final mas caliente.
+                juce::Path trail;
+                trail.addArc (centre.x - arcR, centre.y - arcR,
+                              arcR * 2.0f, arcR * 2.0f,
+                              juce::jmax (startAngle, angle - 0.45f),
+                              angle, true);
+                g.setColour (ring.brighter (0.65f).withAlpha (0.85f));
+                g.strokePath (trail, juce::PathStrokeType (
+                    2.0f, juce::PathStrokeType::curved,
                     juce::PathStrokeType::rounded));
             }
             // Cuerpo con borde estriado sutil (estrella de PampaUI,
@@ -581,14 +606,14 @@ namespace gaucho
                                .withCentre (centre.translated (1.0f, 2.5f)));
             juce::Path grip;
             grip.addStar (centre, 28, bodyR * 0.955f, bodyR, angle);
-            juce::ColourGradient bodyGrad (juce::Colour (0xff3a3733),
-                                           centre.x, centre.y - bodyR,
-                                           juce::Colour (0xff171614),
-                                           centre.x, centre.y + bodyR,
-                                           false);
+            juce::ColourGradient bodyGrad (juce::Colour (0xff332b25),
+                                           centre.x - bodyR * 0.45f, centre.y - bodyR * 0.55f,
+                                           juce::Colour (0xff141210),
+                                           centre.x + bodyR, centre.y + bodyR,
+                                           true);
             g.setGradientFill (bodyGrad);
             g.fillPath (grip);
-            g.setColour (ring.withAlpha (0.35f));
+            g.setColour (bronzeLight.withAlpha (0.55f));
             g.drawEllipse (juce::Rectangle<float> (bodyR * 2.0f, bodyR * 2.0f)
                                .withCentre (centre).reduced (0.5f), 1.0f);
             // Tapa metal/plata vieja con anillos concentricos tenues
@@ -596,9 +621,9 @@ namespace gaucho
             const float capD = diameter * knobCapDiameter / knobDiameter
                                * 1.06f;
             auto cap = juce::Rectangle<float> (capD, capD).withCentre (centre);
-            juce::ColourGradient capGrad (juce::Colour (0xfffff7e8),
+            juce::ColourGradient capGrad (juce::Colour (0xff3a3129),
                                           cap.getX(), cap.getY(),
-                                          juce::Colour (0xff9a8d78),
+                                          juce::Colour (0xff141210),
                                           cap.getRight(), cap.getBottom(),
                                           false);
             g.setGradientFill (capGrad);
@@ -633,10 +658,12 @@ namespace gaucho
             // Indicador en el color del efecto activo.
             const float rIn = capD * 0.5f - 10.0f * diameter / knobDiameter;
             const float rOut = capD * 0.5f - 2.0f;
-            g.setColour (ring.darker (0.15f));
+            g.setColour (ring.withAlpha (0.35f));
+            g.drawLine ({ onCircle (rIn, angle), onCircle (rOut, angle) }, 5.0f);
+            g.setColour (ring);
             g.drawLine ({ onCircle (rIn, angle), onCircle (rOut, angle) },
                         2.6f);
-            g.setColour (knobIndicator.withAlpha (0.75f));
+            g.setColour (juce::Colours::white.withAlpha (0.35f));
             g.fillEllipse (juce::Rectangle<float> (4.0f, 4.0f)
                                .withCentre (centre));
         }
@@ -679,8 +706,12 @@ namespace gaucho
                 g.drawLine (bounds.getX() + radius, bounds.getY() + 1.0f,
                             bounds.getRight() - radius,
                             bounds.getY() + 1.0f, 1.0f);
-                g.setColour (fill.brighter (0.55f).withAlpha (0.90f));
-                g.drawRoundedRectangle (bounds.reduced (0.5f), radius, 1.0f);
+                const bool capture = (bool) button.getProperties()
+                                         .getWithDefault ("capture", false);
+                g.setColour (capture ? bronzeLight
+                                     : fill.brighter (0.55f).withAlpha (0.90f));
+                g.drawRoundedRectangle (bounds.reduced (0.75f), radius,
+                                        capture ? 1.5f : 1.0f);
                 return;
             }
             const auto top = ! enabled ? bgHeader.darker (0.25f)
@@ -700,15 +731,16 @@ namespace gaucho
             if (! down && enabled)
             {
                 g.setColour (textPrimary.withAlpha (
-                    highlighted ? 0.24f : 0.13f));
+                    highlighted ? 0.14f : 0.08f));
                 g.drawLine (bounds.getX() + radius, bounds.getY() + 1.0f,
                             bounds.getRight() - radius,
                             bounds.getY() + 1.0f, 1.0f);
             }
-            g.setColour (highlighted && enabled
-                             ? accentAmber.withAlpha (0.55f)
-                             : borderSubtle);
-            g.drawRoundedRectangle (bounds.reduced (0.5f), radius, 1.0f);
+            if (highlighted && enabled)
+            {
+                g.setColour (accentAmber.withAlpha (0.55f));
+                g.drawRoundedRectangle (bounds.reduced (0.5f), radius, 1.0f);
+            }
         }
 
         void drawButtonText (juce::Graphics& g, juce::TextButton& button,
