@@ -1,4 +1,4 @@
-// Prueba del motor DSP V15 sin JUCE: renderiza los 12 efectos sobre una
+// Prueba del motor DSP V16 sin JUCE: renderiza los 12 efectos sobre una
 // voz sintetica y verifica niveles, ausencia de clipping, valores
 // validos, que cada efecto realmente cambia el audio, colas, swell
 // prolijo V4 (crecimiento, pico antes del gap, HPF), delta exacto,
@@ -1355,6 +1355,228 @@ int main()
                      hasCoro ? "si" : "NO", hasRoll ? "si" : "NO",
                      hasTartamudo ? "si" : "NO", trazo::presets().size());
         if (! hasCoro || ! hasRoll || ! hasTartamudo) ++failures;
+    }
+
+    // ---- V16: STUTTER ANTES (pre-stutter) ----
+    {
+        auto beforeParams = [] (int division, float gate, float build,
+                                float pitch, int repeats, float pan)
+        {
+            std::array<float, trazo::kMaxEffectParams> pr {};
+            pr[0] = trazo::stutterDivisionParam (division);
+            pr[1] = trazo::stutterModeParam (trazo::kStutterModeBefore);
+            pr[2] = gate; pr[3] = build;
+            pr[4] = trazo::stutterPitchParam (pitch);
+            pr[5] = trazo::stutterBeforeParam (repeats);
+            pr[6] = pan;
+            return pr;
+        };
+        // Schedule: x4 a 1/16, 120 BPM, build alto: todo ANTES del
+        // ataque (startSec negativo), ultima repeticion termina
+        // gap antes, nivel y pitch crecen, duraciones no crecen.
+        const auto sched = trazo::stutterSchedule (
+            0.5, 120.0, beforeParams (3, 0.70f, 0.80f, 2.0f, 4, 0.30f),
+            4242u);
+        const double lastEnd = sched.empty() ? 0.0
+            : sched.back().startSec + sched.back().durationSec;
+        std::printf ("V16 ANTES slices=%zu inicio=%.3f fin=%.3f "
+                     "gain %.2f->%.2f dur %.3f->%.3f\n",
+                     sched.size(),
+                     sched.empty() ? 0.0 : sched.front().startSec,
+                     lastEnd,
+                     sched.empty() ? 0.0f : sched.front().gain,
+                     sched.empty() ? 0.0f : sched.back().gain,
+                     sched.empty() ? 0.0 : sched.front().durationSec,
+                     sched.empty() ? 0.0 : sched.back().durationSec);
+        if (sched.size() != 4) ++failures;
+        for (const auto& sl : sched)
+        {
+            if (sl.startSec + sl.durationSec
+                > -trazo::kStutterBeforeGapSec + 1e-9) ++failures;
+            if (std::abs (sl.sourceSec) > 1e-9) ++failures;
+        }
+        if (std::abs (lastEnd + trazo::kStutterBeforeGapSec) > 1e-9)
+            ++failures;
+        if (sched.size() == 4)
+        {
+            if (sched.back().gain < sched.front().gain * 1.3f)
+                ++failures; // nivel crece hacia la silaba
+            if (sched.back().durationSec
+                > sched.front().durationSec + 1e-9)
+                ++failures; // acelera, nunca frena
+            if (sched.back().pitchSemitones
+                <= sched.front().pitchSemitones)
+                ++failures;
+        }
+        // Conteo segun largo/division: x8 a 1/8 sin build = 8
+        // slices de 0.25 s = 2.0 s de gesto + gap.
+        const auto sched8 = trazo::stutterSchedule (
+            0.5, 120.0, beforeParams (1, 0.70f, 0.0f, 0.0f, 8, 0.0f),
+            4242u);
+        const double span8 = sched8.empty() ? 0.0
+            : -sched8.front().startSec;
+        std::printf ("V16 ANTES x8 slices=%zu gesto=%.3f s\n",
+                     sched8.size(), span8);
+        if (sched8.size() != 8) ++failures;
+        if (std::abs (span8 - (2.0 + trazo::kStutterBeforeGapSec))
+            > 1e-9) ++failures;
+        // Render: silaba en 3.0 s (frase con silencio previo en
+        // 2.8-3.0): el gesto suena antes, la silaba dry intacta
+        // sample a sample desde el ataque, gap en silencio.
+        trazo::Region r;
+        r.effect = trazo::Effect::Stutter;
+        r.start = 3.0; r.end = 3.5; r.mix = 0.88f;
+        r.params = beforeParams (3, 0.70f, 0.80f, 2.0f, 4, 0.30f);
+        const auto out = trazo::renderRegions (src, { r }, 120.0);
+        const std::size_t pad = (std::size_t) std::ceil (
+            trazo::renderPreRollSeconds ({ r }, 120.0) * sr);
+        double maxDryDiff = 0.0;
+        for (std::size_t i = (std::size_t) (3.0 * sr);
+             i < (std::size_t) (3.5 * sr); ++i)
+            for (int c = 0; c < 2; ++c)
+                maxDryDiff = std::max (maxDryDiff, (double) std::abs (
+                    out.ch[(std::size_t) c][pad + i]
+                    - src.ch[(std::size_t) c][i]));
+        // Gesto medido sobre el delta (solo FX): la frase previa
+        // seca no contamina la medicion de nivel/gap.
+        const auto outFx = trazo::renderRegions (src, { r }, 120.0, true);
+        const double preRms = rms (outFx.ch[0],
+            pad + (std::size_t) (2.55 * sr),
+            pad + (std::size_t) (2.97 * sr));
+        const double gapRms = rms (outFx.ch[0],
+            pad + (std::size_t) ((3.0 - trazo::kStutterBeforeGapSec) * sr),
+            pad + (std::size_t) (3.0 * sr));
+        // Nivel crece: primera repeticion mas baja que la ultima.
+        const auto geo = trazo::stutterBeforeVisual (r, 120.0);
+        // Pico por repeticion (el RMS de ventana se diluye cuando
+        // los slices aceleran y se acortan).
+        auto peakWindow = [&] (double a, double b)
+        {
+            float peak = 0.0f;
+            for (std::size_t i = pad + (std::size_t) (a * sr);
+                 i < pad + (std::size_t) (b * sr)
+                 && i < outFx.ch[0].size(); ++i)
+                peak = std::max (peak, std::abs (outFx.ch[0][i]));
+            return (double) peak;
+        };
+        const double firstRms = peakWindow (geo.start, geo.start + 0.12);
+        const double lastRms = peakWindow (geo.end - 0.05, geo.end);
+        std::printf ("V16 ANTES render preRMS=%.4f gapRMS=%.5f "
+                     "dryDiffMax=%.6f nivel %.4f->%.4f geo x%d "
+                     "%.3f..%.3f\n",
+                     preRms, gapRms, maxDryDiff, firstRms, lastRms,
+                     geo.repeats, geo.start, geo.end);
+        if (preRms < 0.01) ++failures;      // suena antes
+        if (maxDryDiff > 1e-6) ++failures;  // silaba intacta
+        if (gapRms > preRms * 0.35) ++failures; // gap limpio
+        if (lastRms < firstRms * 1.15) ++failures; // crece al ataque
+        if (geo.repeats != 4) ++failures;
+        if (std::abs (geo.end - (3.0 - trazo::kStutterBeforeGapSec))
+            > 1e-9) ++failures;
+        // Pre-roll/export: zona pegada al inicio de la captura, el
+        // render crece hacia atras y el delta incluye el gesto.
+        trazo::Region early = r;
+        early.start = 0.10; early.end = 0.60;
+        const double preRoll = trazo::renderPreRollSeconds (
+            { early }, 120.0);
+        const auto earlyOut = trazo::renderRegions (
+            src, { early }, 120.0, true);
+        const double fxPreRms = rms (earlyOut.ch[0], 0,
+            (std::size_t) (preRoll * sr));
+        std::printf ("V16 ANTES preroll=%.3f s fxPreRMS=%.4f "
+                     "len=%.2f s\n",
+                     preRoll, fxPreRms, earlyOut.duration());
+        if (preRoll < 0.10) ++failures; // gesto 0.265 - zona en 0.10
+        if (fxPreRms < 0.005) ++failures;
+        // Extremos: x8, 1/64, todo al maximo: sin clip, sin
+        // clicks, mono-seguro con pan pleno.
+        trazo::Region extreme = r;
+        extreme.mix = 1.0f;
+        extreme.params = beforeParams (6, 1.0f, 1.0f, 12.0f, 8, 1.0f);
+        const auto exOut = trazo::renderRegions (src, { extreme }, 120.0);
+        const auto [exPeak, exFinite] = peakOf (exOut);
+        const std::size_t exPad = (std::size_t) std::ceil (
+            trazo::renderPreRollSeconds ({ extreme }, 120.0) * sr);
+        double exStep = 0.0, sumL = 0.0, sumR = 0.0, sumM = 0.0;
+        for (std::size_t i = exPad + (std::size_t) (2.50 * sr) + 1;
+             i < exPad + (std::size_t) (2.99 * sr); ++i)
+        {
+            exStep = std::max (exStep, (double) std::abs (
+                exOut.ch[0][i] - exOut.ch[0][i - 1]));
+            sumL += (double) exOut.ch[0][i] * exOut.ch[0][i];
+            sumR += (double) exOut.ch[1][i] * exOut.ch[1][i];
+            const double m = 0.5 * (exOut.ch[0][i] + exOut.ch[1][i]);
+            sumM += m * m;
+        }
+        const double exMono = 10.0 * std::log10 (
+            sumM / std::max (1e-12, 0.5 * (sumL + sumR)));
+        std::printf ("V16 ANTES extremos peak=%.3f pasoMax=%.4f "
+                     "mono=%+.2f dB\n", exPeak, exStep, exMono);
+        if (! exFinite || exPeak > 1.0f) ++failures;
+        if (exStep > 0.35) ++failures;
+        if (exMono < -3.0) ++failures;
+        // ANTES REV: mismas repeticiones previas, todas al
+        // reves, ninguna pisando la silaba.
+        {
+            auto revParams = beforeParams (3, 0.70f, 0.55f, 0.0f, 4, 0.37f);
+            revParams[1] = trazo::stutterModeParam (
+                trazo::kStutterModeBeforeRev);
+            const auto rev = trazo::stutterSchedule (0.5, 120.0,
+                                                     revParams, 4242u);
+            int reversedCount = 0;
+            for (const auto& sl : rev)
+            {
+                if (sl.reversed) ++reversedCount;
+                if (sl.startSec + sl.durationSec
+                    > -trazo::kStutterBeforeGapSec + 1e-9)
+                    ++failures;
+            }
+            std::printf ("V16 ANTES REV slices=%zu reversas=%d "
+                         "pan %.2f->%.2f\n", rev.size(),
+                         reversedCount,
+                         rev.empty() ? 0.0f : rev.front().pan,
+                         rev.empty() ? 0.0f : rev.back().pan);
+            if (rev.size() != 4 || reversedCount != 4) ++failures;
+            if (! trazo::isStutterBeforeMode (revParams)) ++failures;
+        }
+        // Migracion de modo V15 (5 modos) -> V16 (7 modos): cada
+        // modo viejo sigue siendo el mismo.
+        for (int mode = 0; mode < 5; ++mode)
+        {
+            const float oldParam = ((float) mode + 0.5f) / 5.0f;
+            if (trazo::stutterModeIndex (
+                    trazo::migrateStutterModeParamV15 (oldParam))
+                != mode)
+                ++failures;
+        }
+        std::printf ("V16 MIGRACION modos V15->V16 ok, ANTES=%s\n",
+                     trazo::stutterModeName (trazo::kStutterModeBefore));
+        // Preset nuevo.
+        bool hasAntes = false, hasAntesRev = false;
+        for (const auto& preset : trazo::presets())
+        {
+            if (preset.effect == trazo::Effect::Stutter
+                && std::string (preset.name) == "Antes de la silaba"
+                && trazo::isStutterBeforeMode (preset.settings.params)
+                && trazo::stutterBeforeRepeats (
+                       preset.settings.params[5]) == 4
+                && preset.settings.params[3] > 0.45f
+                && preset.settings.params[3] < 0.65f
+                && preset.settings.params[6] > 0.30f
+                && preset.settings.params[6] < 0.45f)
+                hasAntes = true;
+            if (preset.effect == trazo::Effect::Stutter
+                && std::string (preset.name) == "Antes al reves"
+                && trazo::stutterModeIndex (preset.settings.params[1])
+                       == trazo::kStutterModeBeforeRev)
+                hasAntesRev = true;
+        }
+        std::printf ("V16 PRESET antes=%s rev=%s total=%zu\n",
+                     hasAntes ? "si" : "NO",
+                     hasAntesRev ? "si" : "NO",
+                     trazo::presets().size());
+        if (! hasAntes || ! hasAntesRev) ++failures;
+        if (trazo::presets().size() != 23) ++failures;
     }
 
     std::printf (failures ? "FALLAS: %d\n" : "TODOS LOS EFECTOS OK\n", failures);

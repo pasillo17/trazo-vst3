@@ -33,6 +33,19 @@ namespace gaucho
         juce::Colour::fromRGBA (229, 169, 109, 89);          // rgba(...,0.35)
     inline const juce::Colour meterLow { 0xff9c5a25 };       // medidor bajo
 
+    // V17 glow up: capas de profundidad del mismo sistema. No son
+    // colores nuevos de marca: son luz/sombra sobre carbon, hueso
+    // y ambar para que cada superficie se lea como un objeto.
+    inline const juce::Colour chassisTop    { 0xff24221f };
+    inline const juce::Colour chassisBottom { 0xff151413 };
+    inline const juce::Colour panelTop      { 0xff2a2723 };
+    inline const juce::Colour panelBottom   { 0xff1b1a18 };
+    inline const juce::Colour insetTop      { 0xff100f0e };
+    inline const juce::Colour insetBottom   { 0xff1e1c1a };
+    inline const juce::Colour copperEdge    { 0xffb87345 };
+    inline const juce::Colour paperTop      { 0xffd8c49c };
+    inline const juce::Colour paperBottom   { 0xffb39a72 };
+
     // Textos y lineas
     inline const juce::Colour textPrimary   { 0xffeae4d9 }; // --text-primary
     inline const juce::Colour textSecondary { 0xff8e877d }; // --text-secondary
@@ -60,7 +73,9 @@ namespace gaucho
     inline const juce::Colour fxTape    { 0xffc9a227 }; // ocre/mostaza
     inline const juce::Colour fxDoubler { 0xffc47a8a }; // rosa viejo
     inline const juce::Colour fxOctave  { 0xff93a8cc }; // celeste grisaceo
-    inline const juce::Colour fxPhone   { 0xffb8aa96 }; // gris calido/hueso
+    // V16: PHONE gris medio frio; el hueso anterior se confundia
+    // con la onda blanca neutra de la voz.
+    inline const juce::Colour fxPhone   { 0xff77808a }; // gris frio medio
     inline const juce::Colour fxScratch { 0xff9fb84a }; // lima apagado
 
     inline juce::Colour effectColour (trazo::Effect e)
@@ -144,6 +159,66 @@ namespace gaucho
         if (kerning != 0.0f)
             f.setExtraKerningFactor (kerning);
         return f;
+    }
+
+    // Superficie premium V17: sombra suave, gradiente vertical,
+    // luz de borde superior de 1px y borde fino. Se usa en
+    // paneles y placas; todo vectorial, sin costo por frame nuevo
+    // (los paneles solo repintan cuando cambia su contenido).
+    inline void drawPanelSurface (juce::Graphics& g,
+                                  juce::Rectangle<float> area,
+                                  float radius = 10.0f,
+                                  float shadowAlpha = 0.34f)
+    {
+        if (area.isEmpty())
+            return;
+        g.setColour (juce::Colours::black.withAlpha (shadowAlpha));
+        g.fillRoundedRectangle (area.translated (0.0f, 3.0f), radius);
+        g.setColour (juce::Colours::black.withAlpha (shadowAlpha * 0.45f));
+        g.fillRoundedRectangle (area.translated (0.0f, 1.0f)
+                                    .expanded (1.0f, 0.0f), radius);
+        juce::ColourGradient grad (panelTop, area.getCentreX(), area.getY(),
+                                   panelBottom, area.getCentreX(),
+                                   area.getBottom(), false);
+        g.setGradientFill (grad);
+        g.fillRoundedRectangle (area, radius);
+        // Luz cenital: filo claro arriba, se apaga hacia los lados.
+        juce::ColourGradient light (
+            textPrimary.withAlpha (0.0f), area.getX(), area.getY(),
+            textPrimary.withAlpha (0.20f), area.getCentreX(), area.getY(),
+            false);
+        light.addColour (1.0, textPrimary.withAlpha (0.0f));
+        g.setGradientFill (light);
+        g.fillRect (area.getX() + radius, area.getY() + 0.5f,
+                    area.getWidth() - radius * 2.0f, 1.0f);
+        g.setColour (borderSubtle);
+        g.drawRoundedRectangle (area.reduced (0.5f), radius, 1.0f);
+        g.setColour (juce::Colours::black.withAlpha (0.28f));
+        g.drawRoundedRectangle (area.reduced (1.5f), radius - 1.0f, 1.0f);
+    }
+
+    // Pozo/inset V17 para lecturas, monitor, medidores y preset:
+    // oscuro arriba, leve rebote de luz abajo, borde fino.
+    inline void drawInsetWell (juce::Graphics& g,
+                               juce::Rectangle<float> area,
+                               float radius,
+                               float alpha = 1.0f)
+    {
+        if (area.isEmpty())
+            return;
+        juce::ColourGradient grad (insetTop.withAlpha (alpha),
+                                   area.getCentreX(), area.getY(),
+                                   insetBottom.withAlpha (alpha),
+                                   area.getCentreX(), area.getBottom(),
+                                   false);
+        g.setGradientFill (grad);
+        g.fillRoundedRectangle (area, radius);
+        g.setColour (juce::Colours::black.withAlpha (0.42f * alpha));
+        g.drawRoundedRectangle (area.reduced (0.5f), radius, 1.0f);
+        g.setColour (textPrimary.withAlpha (0.10f * alpha));
+        g.drawLine (area.getX() + radius, area.getBottom() - 0.5f,
+                    area.getRight() - radius, area.getBottom() - 0.5f,
+                    1.0f);
     }
 
     // Guarda pampa vectorial fina: rombo ESCALONADO (pieza de
@@ -330,7 +405,8 @@ namespace gaucho
             setColour (juce::Slider::rotarySliderOutlineColourId, bgKnobWell);
             setColour (juce::TextButton::buttonColourId, bgHeader);
             setColour (juce::TextButton::buttonOnColourId, accentAmber);
-            setColour (juce::TextButton::textColourOffId, textSecondary);
+            setColour (juce::TextButton::textColourOffId,
+                       textSecondary.brighter (0.45f));
             setColour (juce::TextButton::textColourOnId, knobIndicator);
             setColour (juce::ComboBox::backgroundColourId, bgHeader);
             setColour (juce::ComboBox::textColourId, textPrimary);
@@ -379,6 +455,27 @@ namespace gaucho
                                            centre.y - std::cos (a) * r);
             };
 
+            // Pozo mecanizado V17: hueco oscuro con rebote inferior
+            // para que la perilla se asiente en el panel.
+            {
+                auto well = juce::Rectangle<float> (diameter, diameter)
+                                .withCentre (centre).expanded (2.0f);
+                juce::ColourGradient wellGrad (
+                    insetTop, centre.x, well.getY(),
+                    insetBottom, centre.x, well.getBottom(), false);
+                g.setGradientFill (wellGrad);
+                g.fillEllipse (well);
+                g.setColour (juce::Colours::black.withAlpha (0.50f));
+                g.drawEllipse (well.reduced (0.5f), 1.0f);
+                g.setColour (textPrimary.withAlpha (0.10f));
+                juce::Path wellLight;
+                auto wellArc = well.reduced (1.0f);
+                wellLight.addArc (wellArc.getX(), wellArc.getY(),
+                                  wellArc.getWidth(),
+                                  wellArc.getHeight(),
+                                  2.35f, 3.93f, true);
+                g.strokePath (wellLight, juce::PathStrokeType (1.0f));
+            }
             // Glow sutil del color del efecto (hero mas presente).
             g.setColour (ring.withAlpha (hero ? 0.26f : 0.12f));
             g.fillEllipse (juce::Rectangle<float> (diameter, diameter)
@@ -394,6 +491,18 @@ namespace gaucho
                 g.drawLine ({ onCircle (radius * (major ? 0.88f : 0.92f), a),
                               onCircle (radius * 0.995f, a) },
                             major ? 1.4f : 1.0f);
+            }
+            // Pista del arco: recorrido completo apenas visible.
+            {
+                juce::Path track;
+                const float trackR = radius * 0.845f;
+                track.addArc (centre.x - trackR, centre.y - trackR,
+                              trackR * 2.0f, trackR * 2.0f,
+                              startAngle, endAngle, true);
+                g.setColour (textPrimary.withAlpha (0.13f));
+                g.strokePath (track, juce::PathStrokeType (
+                    2.0f, juce::PathStrokeType::curved,
+                    juce::PathStrokeType::rounded));
             }
             // Arco de valor en el color del efecto, entre ticks y cuerpo.
             if (pos > 0.001f)
@@ -441,8 +550,30 @@ namespace gaucho
             g.setColour (juce::Colours::white.withAlpha (0.16f));
             for (float d = capD * 0.30f; d < capD * 0.96f; d += capD * 0.17f)
                 g.drawEllipse (cap.withSizeKeepingCentre (d, d), 0.6f);
-            g.setColour (knobIndicator.withAlpha (0.10f));
+            // Brillo cenital de la tapa: luz de taller, no plastico.
+            {
+                juce::Graphics::ScopedSaveState save (g);
+                juce::Path capClip;
+                capClip.addEllipse (cap);
+                g.reduceClipRegion (capClip);
+                juce::ColourGradient sheen (
+                    juce::Colours::white.withAlpha (0.34f),
+                    cap.getX(), cap.getY(),
+                    juce::Colours::white.withAlpha (0.0f),
+                    cap.getCentreX(), cap.getCentreY(), false);
+                g.setGradientFill (sheen);
+                g.fillEllipse (cap.reduced (1.0f)
+                                   .withHeight (capD * 0.58f));
+            }
+            g.setColour (knobIndicator.withAlpha (0.16f));
             g.drawEllipse (cap.reduced (0.5f), 1.0f);
+            g.setColour (juce::Colours::white.withAlpha (0.35f));
+            juce::Path capLight;
+            auto capArc = cap.reduced (1.0f);
+            capLight.addArc (capArc.getX(), capArc.getY(),
+                             capArc.getWidth(), capArc.getHeight(),
+                             -0.9f, 0.9f, true);
+            g.strokePath (capLight, juce::PathStrokeType (1.0f));
             // Indicador en el color del efecto activo.
             const float rIn = capD * 0.5f - 10.0f * diameter / knobDiameter;
             const float rOut = capD * 0.5f - 2.0f;
@@ -459,32 +590,66 @@ namespace gaucho
                                    bool highlighted, bool down) override
         {
             auto bounds = button.getLocalBounds().toFloat().reduced (0.5f);
-            const float radius = bounds.getHeight() * 0.5f;
+            const float radius = juce::jmin (bounds.getHeight() * 0.5f,
+                                             14.0f);
+            const bool enabled = button.isEnabled();
+            const float lift = down ? 0.0f : 1.0f;
+            if (enabled && ! down)
+            {
+                g.setColour (juce::Colours::black.withAlpha (0.32f));
+                g.fillRoundedRectangle (bounds.translated (0.0f, 2.0f),
+                                        radius);
+            }
             if (button.getToggleState())
             {
                 const auto fill = backgroundColour == juce::Colour()
                                       ? accentAmber : backgroundColour;
-                g.setColour (accentGlow.withAlpha (0.22f));
-                g.fillRoundedRectangle (bounds.expanded (2.0f), radius + 2.0f);
-                juce::ColourGradient grad (fill.brighter (0.08f),
-                                           bounds.getCentreX(), bounds.getY(),
-                                           fill.darker (0.08f),
-                                           bounds.getCentreX(),
-                                           bounds.getBottom(), false);
+                // Glow del propio color activo, controlado: ambar
+                // solo para CAPTURAR, hueso/color FX en el resto.
+                g.setColour (fill.withAlpha (highlighted ? 0.30f : 0.20f));
+                g.fillRoundedRectangle (bounds.expanded (2.0f),
+                                        radius + 2.0f);
+                juce::ColourGradient grad (
+                    fill.brighter (highlighted ? 0.16f : 0.10f),
+                    bounds.getCentreX(), bounds.getY(),
+                    fill.darker (down ? 0.16f : 0.08f),
+                    bounds.getCentreX(), bounds.getBottom(), false);
                 g.setGradientFill (grad);
                 g.fillRoundedRectangle (bounds, radius);
-                g.setColour (accentAmberHot.withAlpha (0.7f));
+                g.setColour (juce::Colours::white.withAlpha (0.38f));
+                g.drawLine (bounds.getX() + radius, bounds.getY() + 1.0f,
+                            bounds.getRight() - radius,
+                            bounds.getY() + 1.0f, 1.0f);
+                g.setColour (fill.brighter (0.55f).withAlpha (0.90f));
                 g.drawRoundedRectangle (bounds.reduced (0.5f), radius, 1.0f);
                 return;
             }
-            const auto base = down ? bgKnobWell
-                              : highlighted ? bgHeader.brighter (0.25f)
-                                            : bgHeader;
-            g.setColour (base);
+            const auto top = ! enabled ? bgHeader.darker (0.25f)
+                             : down ? insetBottom
+                             : highlighted ? panelTop.brighter (0.22f)
+                                           : panelTop;
+            const auto bottom = ! enabled ? bgHeader.darker (0.35f)
+                                : down ? insetTop
+                                : highlighted ? panelBottom.brighter (0.18f)
+                                              : panelBottom;
+            juce::ColourGradient grad (top, bounds.getCentreX(),
+                                       bounds.getY() + lift,
+                                       bottom, bounds.getCentreX(),
+                                       bounds.getBottom(), false);
+            g.setGradientFill (grad);
             g.fillRoundedRectangle (bounds, radius);
-            g.setColour (highlighted ? accentAmber.withAlpha (0.45f)
-                                     : borderSubtle);
-            g.drawRoundedRectangle (bounds, radius, 1.0f);
+            if (! down && enabled)
+            {
+                g.setColour (textPrimary.withAlpha (
+                    highlighted ? 0.24f : 0.13f));
+                g.drawLine (bounds.getX() + radius, bounds.getY() + 1.0f,
+                            bounds.getRight() - radius,
+                            bounds.getY() + 1.0f, 1.0f);
+            }
+            g.setColour (highlighted && enabled
+                             ? accentAmber.withAlpha (0.55f)
+                             : borderSubtle);
+            g.drawRoundedRectangle (bounds.reduced (0.5f), radius, 1.0f);
         }
 
         void drawButtonText (juce::Graphics& g, juce::TextButton& button,
@@ -493,9 +658,12 @@ namespace gaucho
             const bool lightToggle = button.getToggleState()
                 && button.findColour (juce::TextButton::buttonOnColourId)
                        .getBrightness() > 0.5f;
-            g.setColour (lightToggle ? knobIndicator
+            g.setColour (! button.isEnabled()
+                             ? textSecondary.withAlpha (0.45f)
+                         : lightToggle ? knobIndicator
                          : button.getToggleState() ? textPrimary
-                         : highlighted ? textPrimary : textSecondary);
+                         : highlighted ? textPrimary
+                                       : textSecondary.brighter (0.55f));
             g.setFont (getTextButtonFont (button, button.getHeight()));
             g.drawText (button.getButtonText(), button.getLocalBounds(),
                         juce::Justification::centred, true);
@@ -503,31 +671,45 @@ namespace gaucho
 
         juce::Font getTextButtonFont (juce::TextButton&, int) override
         {
-            return font (11.0f, true, 0.08f);
+            return font (12.0f, true, 0.06f);
         }
 
         void drawComboBox (juce::Graphics& g, int width, int height,
-                           bool, int, int, int, int,
+                           bool isButtonDown, int, int, int, int,
                            juce::ComboBox& box) override
         {
             auto bounds = juce::Rectangle<float> (0.0f, 0.0f,
                                                   (float) width,
                                                   (float) height)
                               .reduced (0.5f);
-            const float radius = bounds.getHeight() * 0.5f;
-            g.setColour (box.findColour (
-                juce::ComboBox::backgroundColourId));
-            g.fillRoundedRectangle (bounds, radius);
-            g.setColour (borderSubtle);
-            g.drawRoundedRectangle (bounds, radius, 1.0f);
+            const float radius = juce::jmin (bounds.getHeight() * 0.5f,
+                                             12.0f);
+            g.setColour (juce::Colours::black.withAlpha (0.30f));
+            g.fillRoundedRectangle (bounds.translated (0.0f, 2.0f),
+                                    radius);
+            drawInsetWell (g, bounds, radius);
+            // Placa central del preset: filo ambar tenue y luz arriba.
+            g.setColour (accentAmber.withAlpha (
+                box.isMouseOver() || isButtonDown ? 0.55f : 0.28f));
+            g.drawRoundedRectangle (bounds.reduced (0.5f), radius, 1.0f);
+            g.setColour (textPrimary.withAlpha (0.14f));
+            g.drawLine (bounds.getX() + radius, bounds.getY() + 1.0f,
+                        bounds.getRight() - radius - 18.0f,
+                        bounds.getY() + 1.0f, 1.0f);
             const float ax = bounds.getRight() - 16.0f;
             const float ay = bounds.getCentreY();
+            g.setColour (textPrimary.withAlpha (0.10f));
+            g.drawLine (bounds.getRight() - 30.0f, bounds.getY() + 5.0f,
+                        bounds.getRight() - 30.0f,
+                        bounds.getBottom() - 5.0f, 1.0f);
             juce::Path arrow;
             arrow.startNewSubPath (ax - 4.0f, ay - 2.0f);
             arrow.lineTo (ax, ay + 2.5f);
             arrow.lineTo (ax + 4.0f, ay - 2.0f);
             g.setColour (accentAmber);
-            g.strokePath (arrow, juce::PathStrokeType (1.4f));
+            g.strokePath (arrow, juce::PathStrokeType (
+                1.5f, juce::PathStrokeType::curved,
+                juce::PathStrokeType::rounded));
         }
 
         juce::Font getComboBoxFont (juce::ComboBox&) override

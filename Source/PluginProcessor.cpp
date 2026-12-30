@@ -875,7 +875,7 @@ void TrazoProcessor::getStateInformation (juce::MemoryBlock& destData)
     // Tag historico del estado guardado: no cambiar, romperia
     // el recall de proyectos de versiones anteriores.
     juce::XmlElement xml ("TRAZO");
-    xml.setAttribute ("version", 15); // V15: STUTTER desarrollado
+    xml.setAttribute ("version", 16); // V16: STUTTER modo ANTES
     xml.setAttribute ("monitor", (int) getMonitorMode());
     for (auto effect : trazo::kEffects)
     {
@@ -1001,6 +1001,13 @@ void TrazoProcessor::setStateInformation (const void* data, int sizeInBytes)
                     && trazo::isSwellEffect (legacy))
                     settings.params[3] =
                         trazo::migrateSwellVolumeParamV12 (settings.params[3]);
+                // V16: el STUTTER suma el modo ANTES (5 -> 6 modos);
+                // remapear el valor guardado V15 para que el modo
+                // elegido siga siendo el mismo.
+                if (stateVersion == 15
+                    && trazo::isStutterEffect (legacy))
+                    settings.params[1] =
+                        trazo::migrateStutterModeParamV15 (settings.params[1]);
                 setEffectSettings (legacy, settings);
             }
             else if (el->hasTagName ("Region"))
@@ -1050,6 +1057,10 @@ void TrazoProcessor::setStateInformation (const void* data, int sizeInBytes)
                     && trazo::isSwellEffect (r.effect))
                     r.params[3] =
                         trazo::migrateSwellVolumeParamV12 (r.params[3]);
+                if (stateVersion == 15
+                    && trazo::isStutterEffect (r.effect))
+                    r.params[1] =
+                        trazo::migrateStutterModeParamV15 (r.params[1]);
                 if (r.end > r.start)
                     loaded.push_back (r);
             }

@@ -16,6 +16,107 @@ Se lee **FACON** sin acento en todas partes (el acento se veía
 corrupto en Ableton), marca **GAUCHO PLUGINS**, y en el header y al
 pie dice **HECHO EN ARGENTINA**.
 
+## Qué cambió en la V17
+
+**Glow up estético final**, solo visual/UX sobre la V16: sin tocar
+DSP, memoria, persistencia ni funciones. Estado guardado sigue en
+versión 16 (compatibilidad total con proyectos V16 y anteriores);
+códigos `Trzo`/`Trz1` y tag `TRAZO` intactos.
+
+- **Display protagonista**: marco con sombra interna y luz
+  superior, viñeta cálida sutil, banda de regla con filo, grilla
+  musical jerárquica (compás > tiempo > subdivisión), bandas de
+  4 compases apenas perceptibles con etiqueta en placa inset y
+  rombito guarda con glow si el bloque está capturado. La onda
+  sigue **blanca/hueso neutra** con halo neutro apenas y picos
+  con headroom: ningún tinte de efecto.
+- **Zonas como cristal de color**: gradiente vertical
+  translúcido, brillo superior, sombra de asiento, borde firme,
+  chip con gradiente y punto de color; la seleccionada suma glow
+  propio. Fantasmas de SWELL y STUTTER ANTES con contorno y
+  presencia elegante; ticks/curvas/zigzag nítidos sobre blanco.
+- **Header de marca**: FACON con degradado hueso y filo cobre,
+  MOTOR VOCAL CRIOLLO + GAUCHO PLUGINS ◆ HECHO EN ARGENTINA
+  alineados, preset como placa central inset con flechas pegadas
+  (ya no se estira a todo el ancho), BPM/COMPÁS mono en pozos
+  discretos, Deshacer/Rehacer discretos.
+- **Toolbar y acciones agrupadas**: separadores finos por función,
+  monitor MIX/DELTA/ORIGINAL en pozo segmentado, un solo primario
+  ámbar (**CAPTURAR**), Arrastrar solo FX en hueso firme destacado
+  sin competir, iconos de arrastre claros, estados hover/activo
+  con luz y filo. En ventana mínima el estado conserva aire.
+- **Paneles inferiores**: superficie con sombra, gradiente y luz
+  superior, títulos con rombito guarda y regla tenue, píldoras de
+  efecto con cristal/sombra/badge con anillo, activa llena de su
+  color con glow propio; divisiones/modos en el color del efecto;
+  knobs con pozo mecanizado, pista de arco, ticks, tapa hueso con
+  brillo cenital e indicador en color; MIX hero.
+- **SALIDA**: VU de papel cálido con marco de instrumento y
+  sombra interna, escala y aguja legibles; medidores
+  IN/OUT/DELTA en pozo inset con ticks y glow ámbar; Guardar WAV
+  discreto.
+- **Identidad**: guarda pampa escalonada fina, filigrana mínima
+  en esquinas, quebracho lateral con veta y filo de luz, silueta
+  del gaucho casi invisible. Nada de cuero fotográfico, placas
+  grandes ni adornos sin función.
+- Todo vectorial/cacheado: cero costo por frame nuevo, zoom
+  O(píxeles), repaint parcial como antes.
+
+## Qué cambió en la V16
+
+**STUTTER ANTES** (pre-stutter, como el swell pero tartamudeando):
+pintás sobre la sílaba/palabra y las repeticiones suenan **antes**
+de su ataque, desembocando en ella: *t-t-t-tonight*. La sílaba
+original aterriza entera e intacta, sin reemplazarse; el gesto se
+suma sobre lo que haya antes (silencio o frase anterior, con
+ducking suave si pisa voz). Mecanismo de las referencias,
+identidad FACON: ticks rojo poncho sobre la onda blanca.
+
+- **Modos nuevos**: **ANTES** y **ANTES REV** (cada repetición al
+  revés), junto a CLASICO/BUILD/PALINDROMO/AZAR/GATE. Se eligió
+  modo y no interruptor: una píldora clara por gesto, sin
+  combinaciones escondidas.
+- **LARGO** (el knob Filtro pasa a ser repeticiones **x2..x8**,
+  default **x4**; el barrido de filtro lo aporta el Build):
+  cantidad explícita de repeticiones previas. **Tiempo** 1/16 de
+  fábrica (1/4..1/64), **Gate** suave 0,70 con fades 2–5 ms,
+  **Build** 0,55 en el preset (fade-in/nivel −6 dB→full,
+  aceleración de divisiones y pitch/filtro subiendo hacia la
+  sílaba), **Pan** ping-pong moderado 0,37 que converge al centro
+  al desembocar, mono-seguro. Gap fijo de 15 ms entre la última
+  repetición y el ataque: la consonante aterriza limpia.
+- **Presets**: **Antes de la silaba** (ANTES 1/16 x4) y **Antes
+  al reves** (ANTES REV 1/16 x4). Total 23 presets.
+- **Visual**: fantasma rojo hacia atrás desde la sílaba con ticks
+  de slice que crecen en altura/brillo y se corren arriba/abajo
+  según el pan, flecha de desembocadura y etiqueta «STUTTER ANTES
+  x4 >»; previsualización mientras pintás, barrido al
+  crear/seleccionar/ajustar y rayado + aviso donde falta aire o
+  captura previa. Lo dibujado sale de la misma función que el
+  audio. Exportar/DELTA/Arrastrar incluyen el pre-roll completo y
+  el nombre avisa el compás de inicio real.
+- **Onda blanca**: la voz pasa de ámbar a **blanco/hueso neutro**
+  (`#EAE4D9`, brillo por energía, sin tinte de efecto) para no
+  confundirse con el SWELL ámbar; **PHONE** pasa a gris frío
+  `#77808A`. Headroom nuevo (~86% de la altura útil), barras más
+  finas con aire y centro sutil.
+- **Auditoría de la primera captura real** (V15 en Ableton):
+  chips con nombre siempre legibles sobre cada zona y borde más
+  firme; cola/curva del swell con más presencia; un solo primario
+  ámbar (**CAPTURAR**), monitor MIX/DELTA/ORIGINAL activo en hueso
+  y Arrastrar solo FX en hueso firme; el preset muestra su nombre
+  («Sin preset» si no hay) y Deshacer va a la izquierda de
+  Rehacer; textos de toolbar/regla/bloques con más contraste y
+  +1 px; VU de papel más apagado/cálido con borde y sombra,
+  escala legible y medidores IN/OUT/DELTA reforzados; íconos de
+  efecto más grandes y etiquetas de knob +1 px. Guarda y
+  quebracho intactos. Todo en la imagen cacheada: sin costo por
+  frame nuevo.
+- **Compatibilidad**: estado versión 16; los modos STUTTER de la
+  V15 migran solos y suenan igual (el parámetro de modo se
+  remapea de 5 a 7 casillas). Códigos `Trzo`/`Trz1` y tag
+  `TRAZO` intactos.
+
 ## Qué cambió en la V15
 
 **STUTTER desarrollado** (panel expandido como DELAY/SCRATCH, sin
@@ -508,7 +609,7 @@ Visual Studio 2022 Community (C++) + CMake en PATH, doble clic en
   `juce::Colour`, tipografías, guarda/silueta en `juce::Path` y
   el `CustomLookAndFeel` (perillas 52/68px, botones, combo).
 - `Tests/dsp_test.cpp` — prueba automática (también corre en CI).
-- `CMakeLists.txt` — JUCE 8.0.12, VST3 + Standalone, versión 0.15.0,
+- `CMakeLists.txt` — JUCE 8.0.12, VST3 + Standalone, versión 0.17.0,
   producto FACON, compañía GAUCHO PLUGINS.
 
 Nombre, códigos (`Trzo`/`Trz1`) e identidad son propios. Si algún

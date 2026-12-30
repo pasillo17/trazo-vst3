@@ -90,6 +90,10 @@ private:
         void setSwellPreview (float mix,
                               std::array<float, trazo::kMaxEffectParams> params)
         { swellPreviewMix = mix; swellPreviewParams = params; }
+        // Idem STUTTER: previsualizar el gesto ANTES al pintar.
+        void setStutterPreview (float mix,
+                                std::array<float, trazo::kMaxEffectParams> params)
+        { stutterPreviewMix = mix; stutterPreviewParams = params; }
         void setPlayhead (double offsetSeconds);
         void setPreviewPlayhead (double offsetSeconds);
         double duration() const { return durationSeconds; }
@@ -128,6 +132,12 @@ private:
         void drawSwellGhosts (juce::Graphics& g,
                               juce::Rectangle<float> area,
                               float midY, float halfH, bool curvesOnly);
+        // Fantasma del STUTTER ANTES (V16): ticks previos que
+        // crecen hacia la silaba, como la cola del swell.
+        void drawStutterBeforeGhosts (juce::Graphics& g,
+                                      juce::Rectangle<float> area,
+                                      float midY, float halfH,
+                                      bool curvesOnly);
         juce::Rectangle<int> swellStrip (int index) const;
 
         std::vector<std::vector<float>> pyramid; // [0]=1ms, [1]=2ms, ...
@@ -159,6 +169,8 @@ private:
         // Animacion del swell: barrido de una pasada (~800 ms).
         float swellPreviewMix = 0.65f;
         std::array<float, trazo::kMaxEffectParams> swellPreviewParams {};
+        float stutterPreviewMix = 0.85f;
+        std::array<float, trazo::kMaxEffectParams> stutterPreviewParams {};
         int swellAnimIndex = -1;
         juce::int64 swellAnimStartMs = 0;
         juce::int64 lastSwellAnimMs = 0;
@@ -191,6 +203,8 @@ private:
     void updateKnobLabels();
     void updateStatus();
     bool swellNeedsAir() const;
+    bool stutterBeforeNeedsAir() const;
+    bool stutterBeforeActive() const;
     void setTool (WaveformView::Tool);
     void pushUndo();
     void undo();

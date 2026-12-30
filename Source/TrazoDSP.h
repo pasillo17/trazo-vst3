@@ -1,5 +1,5 @@
 #pragma once
-// FACON V15 (GAUCHO PLUGINS) - motor de efectos offline, calidad de estudio.
+// FACON V16 (GAUCHO PLUGINS) - motor de efectos offline, calidad de estudio.
 // Es el toque final creativo sobre una voz YA mezclada: reverse reverb,
 // delays creativos, detalle tipo Feid. Todo se renderiza offline (sin
 // limite de CPU de tiempo real), con crossfades en los bordes de cada
@@ -476,7 +476,12 @@ inline double stutterDivisionBeats (int index)
     };
     return beats[std::max (0, std::min (kStutterDivisionCount - 1, index))];
 }
-inline constexpr int kStutterModeCount = 5;
+// V16 suma ANTES (pre-stutter): pintas sobre la silaba y las
+// repeticiones suenan ANTES de su ataque, como el swell crece
+// antes de la frase; la silaba aterriza entera e intacta.
+inline constexpr int kStutterModeCount = 7;
+inline constexpr int kStutterModeBefore = 5;
+inline constexpr int kStutterModeBeforeRev = 6;
 inline int stutterModeIndex (float p)
 {
     return std::min (kStutterModeCount - 1,
@@ -490,7 +495,8 @@ inline float stutterModeParam (int index)
 inline const char* stutterModeName (int index)
 {
     static const char* names[kStutterModeCount] = {
-        "CLASICO", "BUILD", "PALINDROMO", "AZAR", "GATE"
+        "CLASICO", "BUILD", "PALINDROMO", "AZAR", "GATE", "ANTES",
+        "ANTES REV"
     };
     return names[std::max (0, std::min (kStutterModeCount - 1, index))];
 }
@@ -512,6 +518,35 @@ inline double stutterPitchSemitones (float p)
 inline float stutterPitchParam (double semitones)
 {
     return clampParam01 ((float) (0.5 + semitones / 24.0));
+}
+// ANTES (V16): el knob Filtro pasa a ser LARGO (repeticiones
+// previas 2..8) porque el barrido de filtro ya lo hace el build;
+// asi no se recarga el panel ni se roba el pan ping-pong.
+inline int stutterBeforeRepeats (float p)
+{
+    return 2 + (int) std::lround (clampParam01 (p) * 6.0f);
+}
+inline float stutterBeforeParam (int repeats)
+{
+    repeats = std::max (2, std::min (8, repeats));
+    return (float) (repeats - 2) / 6.0f;
+}
+// Silencio breve entre la ultima repeticion y el ataque: la
+// consonante aterriza limpia, como el gap del swell.
+inline constexpr double kStutterBeforeGapSec = 0.015;
+inline bool isStutterBeforeMode (
+    const std::array<float, kMaxEffectParams>& params)
+{
+    return stutterModeIndex (params[1]) >= kStutterModeBefore;
+}
+// Migracion V15 -> V16 del parametro de modo: habia 5 modos y el
+// valor guardado es el centro de su casilla; con 6 modos hay que
+// remapear para que PALINDROMO/AZAR/GATE sigan siendo los mismos.
+inline float migrateStutterModeParamV15 (float p)
+{
+    const int oldIndex = std::min (4,
+        (int) (clampParam01 (p) * 5.0f));
+    return stutterModeParam (oldIndex);
 }
 // Semilla determinista por zona: AZAR suena igual en cada render
 // y en cada apertura del proyecto (misma zona = mismo gesto).
@@ -559,6 +594,45 @@ inline std::vector<StutterSlice> stutterSchedule (
     const float panAmount = clampParam01 (params[6]);
     const double baseDur = std::max (0.008,
         stutterDivisionBeats (stutterDivisionIndex (params[0])) * beat);
+    if (mode >= kStutterModeBefore)
+    {
+        // ANTES: repeticiones del arranque de la silaba colocadas
+        // hacia atras desde el ataque (startSec negativo = antes
+        // de la zona). El gesto termina gap antes del ataque y la
+        // silaba original suena dry completa: t-t-t-tonight.
+        // BUILD acelera las divisiones acercandose al ataque y
+        // sube nivel/pitch/filtro; el pan converge al centro.
+        const int repeats = stutterBeforeRepeats (params[5]);
+        const int stages = build > 0.02f
+            ? 1 + (int) std::lround (build * 3.0f) : 1;
+        double total = 0.0;
+        for (int i = 0; i < repeats; ++i)
+        {
+            const double progress = repeats > 1
+                ? (double) i / (double) (repeats - 1) : 1.0;
+            const int stage = std::min (stages - 1,
+                (int) (progress * (double) stages));
+            StutterSlice slice;
+            slice.durationSec = baseDur / (double) (1 << stage);
+            slice.sourceSec = 0.0; // arranque de la silaba destino
+            // ANTES REV: cada repeticion suena al reves y el
+            // gesto igual desemboca en la silaba intacta.
+            slice.reversed = mode == kStutterModeBeforeRev;
+            const double levelDb = -6.0 * (double) build
+                                   * (1.0 - progress);
+            slice.gain = (float) std::pow (10.0, levelDb / 20.0);
+            slice.pitchSemitones = pitchTotal * progress;
+            slice.pan = (i % 2 == 0 ? -1.0f : 1.0f) * panAmount
+                        * (float) (1.0 - 0.5 * progress);
+            slice.startSec = total; // provisorio, se corre abajo
+            total += slice.durationSec;
+            out.push_back (slice);
+        }
+        const double shift = -kStutterBeforeGapSec - total;
+        for (auto& slice : out)
+            slice.startSec += shift;
+        return out;
+    }
     // BUILD: hueco de silencio antes del drop (hasta un slice base).
     double audibleEnd = zoneSec;
     if (mode == 1 && build > 0.02f)
@@ -765,6 +839,10 @@ inline const std::vector<Preset>& presets()
         { "Stutter de coro",   Effect::Stutter, { 0.88f, { stutterDivisionParam (3), stutterModeParam (0), 0.70f, 0.45f, stutterPitchParam (0.0), 0.55f, 0.30f } } },
         { "Roll al drop",      Effect::Stutter, { 0.92f, { stutterDivisionParam (1), stutterModeParam (1), 0.85f, 0.95f, stutterPitchParam (4.0), 0.72f, 0.35f } } },
         { "Tartamudo criollo", Effect::Stutter, { 0.85f, { stutterDivisionParam (3), stutterModeParam (2), 0.62f, 0.35f, stutterPitchParam (2.0), 0.50f, 0.55f } } },
+        // ANTES de fabrica: 1/16, x4, build/fade-in ~55%, pan
+        // ping-pong moderado 0.37, gate suave 0.70.
+        { "Antes de la silaba", Effect::Stutter, { 0.88f, { stutterDivisionParam (3), stutterModeParam (kStutterModeBefore), 0.70f, 0.55f, stutterPitchParam (2.0), stutterBeforeParam (4), 0.37f } } },
+        { "Antes al reves", Effect::Stutter, { 0.85f, { stutterDivisionParam (3), stutterModeParam (kStutterModeBeforeRev), 0.70f, 0.55f, stutterPitchParam (0.0), stutterBeforeParam (4), 0.37f } } },
         { "Doble de coro",      Effect::Doubler, { 0.55f, { 0.62f, 0.40f, 0.65f } } },
         { "Frenada de coro",    Effect::Tape,    { 0.90f, { 0.65f, 0.35f, 0.45f } } },
         { "Entrada al reves",   Effect::Reverse, { 0.80f, { 0.65f, 0.60f, 0.10f } } },
@@ -786,7 +864,7 @@ inline const char* effectHelp (Effect e)
         case Effect::Delay2:  return "DELAY 2: segunda capa de eco independiente; pinta otro tiempo y filtro sobre la misma frase y suenan los dos.";
         case Effect::Reverb:  return "REVERB: cola plate a hall filtrada, para abrir una palabra o un final.";
         case Effect::Reverse: return "REVERSE: la frase dada vuelta con reverb y tremolo al tempo, gesto de transicion.";
-        case Effect::Stutter: return "STUTTER: slices al tempo que se repiten, aceleran o cortan la frase; ideal justo antes del coro.";
+        case Effect::Stutter: return "STUTTER: slices al tempo que se repiten, aceleran o cortan la frase; modo ANTES tartamudea antes de la silaba y desemboca en ella.";
         case Effect::Tape:    return "TAPE: frenada de cinta con wow y saturacion, para cerrar una seccion.";
         case Effect::Doubler: return "DOUBLER: doble voz modulada que abre el estereo sin desafinar.";
         case Effect::Octave:  return "OCTAVA: capa paralela abajo para peso o arriba para aire; la voz seca queda intacta.";
@@ -997,6 +1075,34 @@ inline SwellVisual swellVisual (const Region& r, double bpm,
     v.lengthSec = detail::swellBeats (r.params[0], beatsPerBar) * beat;
     v.peak = v.attack - v.gapSec;
     v.start = v.peak - v.lengthSec;
+    return v;
+}
+// Geometria visual del STUTTER ANTES (V16): misma cuenta que el
+// audio (stutterSchedule). Ataque = inicio de la zona pintada; el
+// gesto previo nace en start (puede ser < 0: falta aire) y termina
+// gap antes del ataque, donde la silaba aterriza intacta.
+struct StutterBeforeVisual
+{
+    double start = 0.0;   // nace el tartamudeo previo
+    double end = 0.0;     // termina la ultima repeticion
+    double attack = 0.0;  // ataque de la silaba destino
+    double lengthSec = 0.0;
+    double gapSec = kStutterBeforeGapSec;
+    int repeats = 0;
+};
+inline StutterBeforeVisual stutterBeforeVisual (const Region& r,
+                                                double bpm)
+{
+    StutterBeforeVisual v;
+    v.attack = r.start;
+    v.end = r.start - kStutterBeforeGapSec;
+    const auto schedule = stutterSchedule (
+        std::max (0.01, r.end - r.start), bpm, r.params,
+        stutterSeedForZone (r.start, r.end));
+    v.repeats = (int) schedule.size();
+    v.start = schedule.empty() ? v.end
+                               : r.start + schedule.front().startSec;
+    v.lengthSec = std::max (0.0, v.end - v.start);
     return v;
 }
 // Envolvente de crecimiento del swell en t (0 nace, 1 pico): la
@@ -1548,9 +1654,19 @@ inline double renderPreRollSeconds (const std::vector<Region>& regions,
     const double beat = bpm > 0.0 ? 60.0 / bpm : 0.5;
     double need = 0.0;
     for (const auto& r : regions)
+    {
         if (r.effect == Effect::Swell)
             need = std::max (need, detail::swellBeats (r.params[0], beatsPerBar) * beat
                                    + detail::swellGapSeconds (r.params[2]) - r.start);
+        else if (r.effect == Effect::Stutter
+                 && isStutterBeforeMode (r.params))
+        {
+            // El tartamudeo previo tambien nace antes de la zona:
+            // el render (y el export/delta) incluye su pre-roll.
+            const auto v = stutterBeforeVisual (r, bpm);
+            need = std::max (need, -v.start);
+        }
+    }
     return std::max (0.0, need);
 }
 
@@ -2377,26 +2493,44 @@ namespace detail
                     stutterSeedForZone (region.start, region.end));
                 const double gateWidth = stutterGateWidth (region.params[2]);
                 const float build = clamp01 (region.params[3]);
-                const float filtro = clamp01 (region.params[5]);
+                // ANTES: params[5] es LARGO, el filtro queda neutro
+                // y el barrido lo aporta el build hacia el ataque.
+                const bool before = isStutterBeforeMode (region.params)
+                                    && ! schedule.empty();
+                const float filtro = before
+                    ? 0.5f : clamp01 (region.params[5]);
+                const double wetOriginSec = before
+                    ? schedule.front().startSec : 0.0;
+                const std::size_t wetLen = before
+                    ? (std::size_t) std::ceil (
+                          (-kStutterBeforeGapSec - wetOriginSec) * sr)
+                    : segLen;
                 std::array<std::vector<float>, 2> wet;
                 for (auto& c : wet)
-                    c.assign (segLen, 0.0f);
+                    c.assign (wetLen, 0.0f);
                 // Filtro por canal, estado continuo entre slices.
                 Biquad hp[2], lp[2];
                 OnePole antiAlias[2];
                 double wetSum = 0.0, drySum = 0.0;
                 std::size_t audibleSamples = 0;
-                for (const auto& slice : schedule)
+                for (std::size_t sliceIndex = 0;
+                     sliceIndex < schedule.size(); ++sliceIndex)
                 {
+                    const auto& slice = schedule[sliceIndex];
                     const std::size_t sliceStart = (std::size_t)
-                        std::llround (slice.startSec * sr);
+                        std::llround ((slice.startSec - wetOriginSec) * sr);
                     const std::size_t sliceLen = std::min<std::size_t> (
                         (std::size_t) std::llround (slice.durationSec * sr),
-                        segLen > sliceStart ? segLen - sliceStart : 0);
+                        wetLen > sliceStart ? wetLen - sliceStart : 0);
                     if (sliceLen == 0 || slice.gain <= 0.001f)
                         continue;
-                    const double progress = zoneSec > 0.0
-                        ? slice.startSec / zoneSec : 0.0;
+                    const double progress = before
+                        ? (schedule.size() > 1
+                               ? (double) sliceIndex
+                                     / (double) (schedule.size() - 1)
+                               : 1.0)
+                        : (zoneSec > 0.0
+                               ? slice.startSec / zoneSec : 0.0);
                     const double ratio = std::pow (2.0,
                         slice.pitchSemitones / 12.0);
                     // Filtro: neutro al centro; izquierda oscurece
@@ -2470,14 +2604,38 @@ namespace detail
                     }
                     audibleSamples += std::min (audible, sliceLen);
                 }
-                for (std::size_t i = 0; i < segLen; ++i)
+                for (std::size_t i = 0; i < wetLen; ++i)
                     for (int c = 0; c < 2; ++c)
                     {
                         const float v = wet[(std::size_t) c][i];
                         wetSum += (double) v * v;
-                        const float dry = seg[(std::size_t) c][i];
-                        drySum += (double) dry * dry;
                     }
+                if (before)
+                {
+                    // Referencia seca: el slice fuente repetido, para
+                    // que el gesto previo quede al nivel de la silaba.
+                    const std::size_t srcLen = std::min (segLen,
+                        (std::size_t) std::llround (
+                            schedule.front().durationSec * sr)
+                        + (std::size_t) (sr * 0.05));
+                    for (std::size_t i = 0; i < srcLen; ++i)
+                        for (int c = 0; c < 2; ++c)
+                        {
+                            const float dry = seg[(std::size_t) c][i];
+                            drySum += (double) dry * dry;
+                        }
+                    drySum *= (double) wetLen
+                              / (double) std::max<std::size_t> (1, srcLen);
+                }
+                else
+                {
+                    for (std::size_t i = 0; i < segLen; ++i)
+                        for (int c = 0; c < 2; ++c)
+                        {
+                            const float dry = seg[(std::size_t) c][i];
+                            drySum += (double) dry * dry;
+                        }
+                }
                 // Nivel parejo: compensacion RMS acotada sobre lo
                 // audible (los huecos de gate siguen siendo huecos),
                 // con el makeup historico incluido en el rango.
@@ -2486,7 +2644,7 @@ namespace detail
                 {
                     const double audibleRatio = std::max (0.15,
                         std::min (1.0, (double) audibleSamples
-                                           / (double) segLen));
+                                           / (double) wetLen));
                     const float gain = std::max (0.80f, std::min (2.10f,
                         (float) (1.15 * std::sqrt (drySum
                                            * std::sqrt (audibleRatio)
@@ -2495,7 +2653,45 @@ namespace detail
                         for (auto& v : c)
                             v *= gain;
                 }
-                replace (wet);
+                if (! before)
+                {
+                    replace (wet);
+                }
+                else
+                {
+                    // ANTES suma sobre lo que haya antes (silencio o
+                    // frase anterior) y NO toca la silaba: el gesto
+                    // termina gap antes del ataque. Ducking suave si
+                    // pisa voz previa, como el swell.
+                    const long startPos = (long) outS
+                        + (long) std::llround (wetOriginSec * sr);
+                    float duckEnv = 0.0f;
+                    const float duckAttack = (float) (
+                        1.0 - std::exp (-1.0 / (0.005 * sr)));
+                    const float duckRelease = (float) (
+                        1.0 - std::exp (-1.0 / (0.16 * sr)));
+                    for (std::size_t i = 0; i < wetLen; ++i)
+                    {
+                        const long pos = startPos + (long) i;
+                        const long srcPos = pos - (long) pad;
+                        const float dryNow = (srcPos >= 0
+                            && srcPos < (long) src.length())
+                            ? std::max (
+                                  std::abs (src.ch[0][(std::size_t) srcPos]),
+                                  std::abs (src.ch[1][(std::size_t) srcPos]))
+                            : 0.0f;
+                        duckEnv += (dryNow > duckEnv
+                                        ? duckAttack : duckRelease)
+                                   * (dryNow - duckEnv);
+                        const float duck = 1.0f - 0.38f
+                            * std::min (1.0f, duckEnv * 2.2f);
+                        if (pos < 0 || pos >= (long) out.length())
+                            continue;
+                        for (int c = 0; c < 2; ++c)
+                            out.ch[(std::size_t) c][(std::size_t) pos] +=
+                                wet[(std::size_t) c][i] * mix * duck;
+                    }
+                }
                 break;
             }
             case Effect::Tape:
