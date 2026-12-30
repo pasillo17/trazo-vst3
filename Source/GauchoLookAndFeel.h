@@ -1,9 +1,13 @@
 #pragma once
 
 #include <juce_gui_basics/juce_gui_basics.h>
+#include "BinaryData.h"
 #include "TrazoDSP.h"
 
-// GAUCHO PLUGINS - Design System "Gauchesco Minimalista" (El Pampero).
+// GAUCHO PLUGINS - FACON V18: hardware analogico argentino.
+// Design System "Gauchesco Minimalista" (El Pampero) evolucionado
+// a la referencia oficial V18: serif editorial, guarda diamante,
+// quebracho ancho, ambar mas naranja, knobs metalicos.
 // Traduccion literal del CSS de Alejo: cada variable es un token
 // juce::Colour. Dark matte, quebracho en los bordes, ambar calido,
 // perillas hueso limpias. Profundidad solo con gradientes sutiles,
@@ -27,11 +31,11 @@ namespace gaucho
     inline const juce::Colour woodDark  { 0xff2b1408 }; // --wood-dark
 
     // Acentos y brillos (fuego / mate / cuero)
-    inline const juce::Colour accentAmber    { 0xffe5a96d }; // --accent-amber
-    inline const juce::Colour accentAmberHot { 0xfff5cfa0 }; // --accent-amber-hot
+    inline const juce::Colour accentAmber    { 0xffe59a4f }; // --accent-amber
+    inline const juce::Colour accentAmberHot { 0xfff6c27d }; // --accent-amber-hot
     inline const juce::Colour accentGlow =
-        juce::Colour::fromRGBA (229, 169, 109, 89);          // rgba(...,0.35)
-    inline const juce::Colour meterLow { 0xff9c5a25 };       // medidor bajo
+        juce::Colour::fromRGBA (229, 154, 79, 89);          // rgba(...,0.35)
+    inline const juce::Colour meterLow { 0xffa65e1f };       // medidor bajo
 
     // V17 glow up: capas de profundidad del mismo sistema. No son
     // colores nuevos de marca: son luz/sombra sobre carbon, hueso
@@ -43,8 +47,8 @@ namespace gaucho
     inline const juce::Colour insetTop      { 0xff100f0e };
     inline const juce::Colour insetBottom   { 0xff1e1c1a };
     inline const juce::Colour copperEdge    { 0xffb87345 };
-    inline const juce::Colour paperTop      { 0xffd8c49c };
-    inline const juce::Colour paperBottom   { 0xffb39a72 };
+    inline const juce::Colour paperTop      { 0xffe8d3a8 };
+    inline const juce::Colour paperBottom   { 0xffc7a976 };
 
     // Textos y lineas
     inline const juce::Colour textPrimary   { 0xffeae4d9 }; // --text-primary
@@ -63,7 +67,7 @@ namespace gaucho
     // con carbon/ambar/hueso y se distinguen de un vistazo en la
     // pildora, la zona pintada y el panel de parametros. Nada de
     // neon: saturacion media, luminosidad pareja sobre el display.
-    inline const juce::Colour fxSwell   { 0xffe5a96d }; // ambar (CSS)
+    inline const juce::Colour fxSwell   { 0xffe59a4f }; // ambar (CSS)
     inline const juce::Colour fxThrow   { 0xffd97b4f }; // cobre
     inline const juce::Colour fxDelay   { 0xff7ba05b }; // verde salvia
     inline const juce::Colour fxDelay2  { 0xff2ea8a4 }; // turquesa
@@ -99,13 +103,13 @@ namespace gaucho
     }
 
     // Proporciones del CSS (px)
-    inline constexpr int sideCheekWidth = 14;
-    inline constexpr int headerHeight = 48;
-    inline constexpr int presetBarHeight = 36;
-    inline constexpr int footerHeight = 28;
-    inline constexpr float knobDiameter = 52.0f;
-    inline constexpr float knobHeroDiameter = 68.0f;
-    inline constexpr float knobCapDiameter = 34.0f;
+    inline constexpr int sideCheekWidth = 24;
+    inline constexpr int headerHeight = 74;
+    inline constexpr int presetBarHeight = 0;
+    inline constexpr int footerHeight = 32;
+    inline constexpr float knobDiameter = 66.0f;
+    inline constexpr float knobHeroDiameter = 78.0f;
+    inline constexpr float knobCapDiameter = 44.0f;
     inline constexpr float meterWidth = 6.0f;
 
     // Tipografia: Inter si esta en el sistema, fallback Helvetica/Arial;
@@ -159,6 +163,58 @@ namespace gaucho
         if (kerning != 0.0f)
             f.setExtraKerningFactor (kerning);
         return f;
+    }
+
+    // Serif display V18: Playfair Display embebida (SIL OFL 1.1,
+    // licencia en Assets/PlayfairDisplay-OFL.txt), solo logo y
+    // titulos. Fallback Georgia/serif del sistema si el typeface
+    // embebido no cargara.
+    inline juce::Font serifFont (float height, float kerning = 0.0f)
+    {
+        static const juce::Typeface::Ptr typeface = []
+        {
+            return juce::Typeface::createSystemTypefaceFor (
+                BinaryData::PlayfairDisplay_ttf,
+                BinaryData::PlayfairDisplay_ttfSize);
+        }();
+        juce::Font f = typeface != nullptr
+            ? juce::Font (juce::FontOptions (typeface).withHeight (height))
+            : juce::Font (juce::FontOptions ("Georgia", height,
+                                             juce::Font::plain));
+        if (kerning != 0.0f)
+            f.setExtraKerningFactor (kerning);
+        return f;
+    }
+
+    // Guarda diamante grande V18 (header/footer): rombos
+    // concentricos escalonados en linea cobre, fondo tenue.
+    inline void drawGuardaDiamond (juce::Graphics& g,
+                                   juce::Point<float> centre,
+                                   float radius, float alpha = 0.30f)
+    {
+        for (float scale : { 1.0f, 0.72f, 0.46f, 0.22f })
+        {
+            const float r = radius * scale;
+            juce::Path diamond;
+            diamond.startNewSubPath (centre.x, centre.y - r);
+            diamond.lineTo (centre.x + r * 1.35f, centre.y);
+            diamond.lineTo (centre.x, centre.y + r);
+            diamond.lineTo (centre.x - r * 1.35f, centre.y);
+            diamond.closeSubPath();
+            g.setColour (copperEdge.withAlpha (alpha * (1.15f - scale * 0.5f)));
+            g.strokePath (diamond, juce::PathStrokeType (1.2f));
+        }
+        // Escalones del tejido a los lados del diamante.
+        g.setColour (accentAmber.withAlpha (alpha * 0.8f));
+        for (float dir : { -1.0f, 1.0f })
+            for (int step = 0; step < 3; ++step)
+            {
+                const float x = centre.x + dir * radius * (1.55f + 0.28f * (float) step);
+                const float h = radius * (0.55f - 0.14f * (float) step);
+                g.drawLine (x, centre.y - h, x, centre.y + h, 1.2f);
+            }
+        g.setColour (accentAmber.withAlpha (alpha));
+        g.fillRect (centre.x - 2.0f, centre.y - 2.0f, 4.0f, 4.0f);
     }
 
     // Superficie premium V17: sombra suave, gradiente vertical,
@@ -512,9 +568,9 @@ namespace gaucho
                 arc.addArc (centre.x - arcR, centre.y - arcR,
                             arcR * 2.0f, arcR * 2.0f,
                             startAngle, angle, true);
-                g.setColour (ring.brighter (0.30f).withAlpha (0.9f));
+                g.setColour (accentAmber.withAlpha (0.95f));
                 g.strokePath (arc, juce::PathStrokeType (
-                    2.0f, juce::PathStrokeType::curved,
+                    3.4f, juce::PathStrokeType::curved,
                     juce::PathStrokeType::rounded));
             }
             // Cuerpo con borde estriado sutil (estrella de PampaUI,
@@ -540,9 +596,9 @@ namespace gaucho
             const float capD = diameter * knobCapDiameter / knobDiameter
                                * 1.06f;
             auto cap = juce::Rectangle<float> (capD, capD).withCentre (centre);
-            juce::ColourGradient capGrad (juce::Colour (0xffede8dc),
+            juce::ColourGradient capGrad (juce::Colour (0xfff2ede2),
                                           cap.getX(), cap.getY(),
-                                          knobCapShadow,
+                                          juce::Colour (0xff8f887c),
                                           cap.getRight(), cap.getBottom(),
                                           false);
             g.setGradientFill (capGrad);
@@ -590,8 +646,11 @@ namespace gaucho
                                    bool highlighted, bool down) override
         {
             auto bounds = button.getLocalBounds().toFloat().reduced (0.5f);
-            const float radius = juce::jmin (bounds.getHeight() * 0.5f,
-                                             14.0f);
+            const bool round = (bool) button.getProperties()
+                                   .getWithDefault ("round", false);
+            const float radius = round ? bounds.getHeight() * 0.5f
+                                 : juce::jmin (bounds.getHeight() * 0.5f,
+                                               14.0f);
             const bool enabled = button.isEnabled();
             const float lift = down ? 0.0f : 1.0f;
             if (enabled && ! down)
@@ -655,6 +714,60 @@ namespace gaucho
         void drawButtonText (juce::Graphics& g, juce::TextButton& button,
                              bool highlighted, bool) override
         {
+            // Iconos vectoriales V18: undo/redo y play/pausa del
+            // preview central, sin texto ni glifos de fuente.
+            const auto icon = button.getProperties()
+                                  .getWithDefault ("icon", "").toString();
+            if (icon.isNotEmpty())
+            {
+                const auto b = button.getLocalBounds().toFloat();
+                const auto c = b.getCentre();
+                const float r = juce::jmin (b.getWidth(), b.getHeight())
+                                * 0.30f;
+                const auto ink = button.getToggleState()
+                    ? knobIndicator
+                    : highlighted ? textPrimary
+                                  : textSecondary.brighter (0.55f);
+                g.setColour (ink);
+                if (icon == "play")
+                {
+                    juce::Path tri;
+                    tri.addTriangle ({ c.x - r * 0.55f, c.y - r },
+                                     { c.x - r * 0.55f, c.y + r },
+                                     { c.x + r * 0.95f, c.y });
+                    g.fillPath (tri);
+                }
+                else if (icon == "pause")
+                {
+                    g.fillRoundedRectangle (c.x - r * 0.75f, c.y - r,
+                                            r * 0.55f, r * 2.0f, 2.0f);
+                    g.fillRoundedRectangle (c.x + r * 0.20f, c.y - r,
+                                            r * 0.55f, r * 2.0f, 2.0f);
+                }
+                else // undo / redo: arco con flecha
+                {
+                    const float dir = icon == "redo" ? 1.0f : -1.0f;
+                    juce::Path arc;
+                    arc.addCentredArc (c.x, c.y, r, r, 0.0f,
+                                       dir * -2.35f, dir * 1.15f, true);
+                    g.strokePath (arc, juce::PathStrokeType (
+                        2.0f, juce::PathStrokeType::curved,
+                        juce::PathStrokeType::rounded));
+                    const float a = dir * -2.35f;
+                    const juce::Point<float> tip {
+                        c.x + std::sin (a) * r, c.y - std::cos (a) * r };
+                    juce::Path head;
+                    head.startNewSubPath (tip.x - dir * r * 0.55f,
+                                          tip.y - r * 0.10f);
+                    head.lineTo (tip);
+                    head.lineTo (tip.x + dir * r * 0.05f,
+                                 tip.y + r * 0.62f);
+                    g.strokePath (head, juce::PathStrokeType (
+                        2.0f, juce::PathStrokeType::curved,
+                        juce::PathStrokeType::rounded));
+                }
+                return;
+            }
             const bool lightToggle = button.getToggleState()
                 && button.findColour (juce::TextButton::buttonOnColourId)
                        .getBrightness() > 0.5f;

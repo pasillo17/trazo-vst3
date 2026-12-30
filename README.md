@@ -16,6 +16,48 @@ Se lee **FACON** sin acento en todas partes (el acento se veía
 corrupto en Ableton), marca **GAUCHO PLUGINS**, y en el header y al
 pie dice **HECHO EN ARGENTINA**.
 
+## Que cambio en la V18
+
+**Hardware analogico argentino** (referencia visual oficial),
+solo visual/UX/layout sobre la V17: sin tocar DSP, memoria,
+persistencia, IDs ni funciones. Estado guardado sigue en
+version 16; codigos `Trzo`/`Trz1` y tag `TRAZO` intactos.
+Version 0.18.0.
+
+- **Header editorial**: FACON en serif Playfair Display embebida
+  (SIL OFL 1.1, licencia en `Assets/PlayfairDisplay-OFL.txt`,
+  solo logo y titulos), by GAUCHO PLUGINS, MOTOR VOCAL CRIOLLO /
+  PARA EL TOQUE FINAL, guarda diamante grande de fondo tras el
+  preset placa central, HECHO EN ARGENTINA + BPM + compas +
+  undo/redo como iconos a la derecha. Sin bandera literal.
+- **Laterales de quebracho anchos** (24 px, 18 en ventana
+  minima) con veta vectorial, guarda vertical grabada y filo
+  cobre.
+- **Toolbar**: Pincel/Goma, Snap, zoom, estado de memoria,
+  monitor MIX/DELTA/ORIGINAL segmentado con activo ambar y
+  alineacion completa -/+ compas y tiempo.
+- **Display**: onda crema clara hueso calido (de ningun color
+  de FX), zonas cristal de radio grande con chip, fantasmas
+  SWELL/STUTTER ANTES, cobertura, bloques de 4 compases,
+  playhead con triangulo y punto.
+- **Transporte central**: play/pausa circular ambar del preview
+  interno (no controla Ableton; sin anterior/siguiente), Loop
+  4 compases al lado y leyenda dinamica de efectos con zonas.
+- **Memoria/acciones**: CAPTURAR primario ambar, Nueva toma,
+  Olvidar, Cargar audio, Arrastrar al DAW y Arrastrar solo FX
+  separados con subtitulo de compas destino.
+- **Efectos lista 3x4**: icono, nombre y conteo solo si hay
+  zonas; activa en color pleno. Borrar zonas en el panel.
+- **Parametros**: titulo serif grande en color del efecto con
+  barra de color y pildora de zonas, filas de divisiones/modos
+  completas (delay 12, stutter 7 con ANTES/ANTES REV, scratch,
+  swell), knobs metalicos grandes con arco ambar, etiqueta y
+  valor naranja separados, guarda fina inferior.
+- **Salida**: VU de papel protagonista con marco de instrumento,
+  medidores IN/OUT/DELTA reales y Guardar WAV grande.
+- **Footer institucional**: ayuda contextual, diamante guarda
+  central, GAUCHO PLUGINS - HECHO EN ARGENTINA - FACON V18.
+
 ## Qué cambió en la V17
 
 **Glow up estético final**, solo visual/UX sobre la V16: sin tocar

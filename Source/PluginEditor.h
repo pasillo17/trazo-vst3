@@ -8,13 +8,14 @@
 #include <atomic>
 #include <thread>
 
-// Editor V15: STUTTER desarrollado + SCRATCH pintable + calibracion/flujo V13 + piezas
-// de El Pampa (perilla estriada, guarda escalonada, plateria
-// fina, mini VU) sobre la V12, piel "Gauchesco Minimalista"
-// (GauchoLookAndFeel.h: tokens exactos, quebracho, ambar, hueso).
-// Memoria Melodyne, delays, preview, goma
-// derecha y swell intactos. FACON sin acento, HECHO EN ARGENTINA,
-// marca GAUCHO PLUGINS. Onda cacheada O(pixels), repaint parcial.
+// Editor V18: hardware analogico argentino (referencia oficial).
+// Serif Playfair embebida, guarda diamante, quebracho ancho,
+// toolbar de iconos, transporte preview central, efectos lista
+// 3x4, knobs metalicos con valor separado, VU papel protagonista.
+// Solo visual/UX/layout sobre la V17: DSP, memoria Melodyne,
+// persistencia, IDs y funciones intactos. FACON sin acento,
+// HECHO EN ARGENTINA, marca GAUCHO PLUGINS. Onda cacheada
+// O(pixels), repaint parcial.
 class TrazoEditor final : public juce::AudioProcessorEditor,
                           public juce::DragAndDropContainer,
                           public juce::FileDragAndDropTarget,
@@ -239,6 +240,7 @@ private:
     WaveformView waveform;
     std::array<juce::Slider, 6> knobs; // mix + hasta 5 (delay)
     std::array<juce::Label, 6> knobLabels;
+    std::array<juce::Label, 6> knobValueLabels; // valor naranja V18
     juce::Label effectTitleLabel, alignLabel, statusLabel, helpLabel;
     juce::TextButton brushButton { "Pincel" };
     juce::TextButton eraserButton { "Goma" };
@@ -246,10 +248,10 @@ private:
     juce::TextButton clearCaptureButton { "Capturar de nuevo" };
     juce::TextButton clearRegionsButton { "Borrar zonas" };
     juce::TextButton saveButton { "Guardar WAV" };
-    juce::TextButton alignBarDown { "- compas" };
-    juce::TextButton alignBeatDown { "- tiempo" };
-    juce::TextButton alignBeatUp { "+ tiempo" };
-    juce::TextButton alignBarUp { "+ compas" };
+    juce::TextButton alignBarDown { "- Comp" };
+    juce::TextButton alignBeatDown { "- Tpo" };
+    juce::TextButton alignBeatUp { "+ Tpo" };
+    juce::TextButton alignBarUp { "+ Comp" };
     juce::TextButton mixButton { "MIX" };
     juce::TextButton deltaButton { "DELTA" };
     juce::TextButton originalButton { "ORIGINAL" };
@@ -264,7 +266,7 @@ private:
     juce::TextButton captureButton { "CAPTURAR" };
     juce::TextButton forgetButton { "Olvidar" };
     juce::TextButton previewButton { "Escuchar" };
-    juce::TextButton loopButton { "Loop 4 compases" };
+    juce::TextButton loopButton { "Loop 4 comp." };
     juce::TextButton newTakeButton { "Nueva toma" };
     juce::ComboBox presetBox;
     DragClipButton dragClip, dragFx;
@@ -302,6 +304,8 @@ private:
     juce::String dragDropHint; // "soltalo en el compas 9" (con pre-roll)
     juce::Rectangle<int> meterBounds;
     juce::Rectangle<int> headerBounds, actionBarBounds;
+    juce::Rectangle<int> toolbarBounds, transportBounds;
+    int sideCheekPx = 24, headerPx = 74, footerPx = 32;
     juce::Rectangle<int> effectsPanel, paramsPanel, outputPanel;
     juce::String lastTempoText;
     juce::Image guardaCache; // franja guarda pampas, se rehace al resize

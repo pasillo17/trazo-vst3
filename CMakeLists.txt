@@ -1,5 +1,5 @@
 cmake_minimum_required(VERSION 3.22)
-project(FACON VERSION 0.17.0)
+project(FACON VERSION 0.18.0)
 
 set(CMAKE_CXX_STANDARD 17)
 set(CMAKE_CXX_STANDARD_REQUIRED ON)
@@ -29,6 +29,10 @@ juce_add_plugin(FACON
     EDITOR_WANTS_KEYBOARD_FOCUS TRUE
     COPY_PLUGIN_AFTER_BUILD FALSE)
 
+# Serif display V18 embebida: Playfair Display (SIL OFL 1.1,
+# licencia en Assets/PlayfairDisplay-OFL.txt). Solo logo/titulos.
+juce_add_binary_data(FaconAssets SOURCES Assets/PlayfairDisplay.ttf)
+
 target_sources(FACON PRIVATE
     Source/PluginProcessor.cpp
     Source/PluginEditor.cpp
@@ -41,6 +45,7 @@ target_compile_definitions(FACON PUBLIC
 
 target_link_libraries(FACON
     PRIVATE
+        FaconAssets
         juce::juce_audio_utils
         juce::juce_audio_formats
     PUBLIC
