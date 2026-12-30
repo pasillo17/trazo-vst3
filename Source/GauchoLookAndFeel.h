@@ -16,71 +16,71 @@
 namespace gaucho
 {
     // Paleta de fondos
-    inline const juce::Colour bgChassis   { 0xff1d1c1a }; // --bg-chassis
-    inline const juce::Colour bgHeader    { 0xff252320 }; // --bg-header
-    inline const juce::Colour bgDisplay   { 0xff141311 }; // --bg-display
+    inline const juce::Colour bgChassis   { 0xff211d19 }; // --bg-chassis
+    inline const juce::Colour bgHeader    { 0xff2b2620 }; // --bg-header
+    inline const juce::Colour bgDisplay   { 0xff171310 }; // --bg-display
     inline const juce::Colour bgKnobWell  { 0xff121110 }; // --bg-knob-well
     inline const juce::Colour presetBar   { 0xff1f1e1c }; // .preset-bar
     inline const juce::Colour footer      { 0xff171614 }; // .footer
     inline const juce::Colour windowEdge  { 0xff33302c }; // borde ventana
-    inline const juce::Colour displayGlow { 0xff241f1a }; // radial display
+    inline const juce::Colour displayGlow { 0xff33241a }; // radial display
 
     // Madera lateral (side cheeks de quebracho)
-    inline const juce::Colour woodLight { 0xff6b3a1e }; // --wood-light
-    inline const juce::Colour woodMid   { 0xff4a2511 }; // --wood-mid
-    inline const juce::Colour woodDark  { 0xff2b1408 }; // --wood-dark
+    inline const juce::Colour woodLight { 0xff8a4b24 }; // --wood-light
+    inline const juce::Colour woodMid   { 0xff5d2f16 }; // --wood-mid
+    inline const juce::Colour woodDark  { 0xff331a0c }; // --wood-dark
 
     // Acentos y brillos (fuego / mate / cuero)
-    inline const juce::Colour accentAmber    { 0xffe59a4f }; // --accent-amber
-    inline const juce::Colour accentAmberHot { 0xfff6c27d }; // --accent-amber-hot
+    inline const juce::Colour accentAmber    { 0xfff09a3e }; // --accent-amber
+    inline const juce::Colour accentAmberHot { 0xffffc987 }; // --accent-amber-hot
     inline const juce::Colour accentGlow =
-        juce::Colour::fromRGBA (229, 154, 79, 89);          // rgba(...,0.35)
-    inline const juce::Colour meterLow { 0xffa65e1f };       // medidor bajo
+        juce::Colour::fromRGBA (240, 154, 62, 115);          // rgba(...,0.35)
+    inline const juce::Colour meterLow { 0xffc06a1e };       // medidor bajo
 
     // V17 glow up: capas de profundidad del mismo sistema. No son
     // colores nuevos de marca: son luz/sombra sobre carbon, hueso
     // y ambar para que cada superficie se lea como un objeto.
-    inline const juce::Colour chassisTop    { 0xff24221f };
+    inline const juce::Colour chassisTop    { 0xff2a2520 };
     inline const juce::Colour chassisBottom { 0xff151413 };
-    inline const juce::Colour panelTop      { 0xff2a2723 };
-    inline const juce::Colour panelBottom   { 0xff1b1a18 };
+    inline const juce::Colour panelTop      { 0xff342d26 };
+    inline const juce::Colour panelBottom   { 0xff1e1a17 };
     inline const juce::Colour insetTop      { 0xff100f0e };
     inline const juce::Colour insetBottom   { 0xff1e1c1a };
-    inline const juce::Colour copperEdge    { 0xffb87345 };
-    inline const juce::Colour paperTop      { 0xffe8d3a8 };
-    inline const juce::Colour paperBottom   { 0xffc7a976 };
+    inline const juce::Colour copperEdge    { 0xffd18a52 };
+    inline const juce::Colour paperTop      { 0xfff2ddb0 };
+    inline const juce::Colour paperBottom   { 0xffd9b77f };
 
     // Textos y lineas
-    inline const juce::Colour textPrimary   { 0xffeae4d9 }; // --text-primary
-    inline const juce::Colour textSecondary { 0xff8e877d }; // --text-secondary
+    inline const juce::Colour textPrimary   { 0xfff3ead9 }; // --text-primary
+    inline const juce::Colour textSecondary { 0xffb0a28f }; // --text-secondary
     inline const juce::Colour borderSubtle =
         juce::Colour::fromRGBA (234, 228, 217, 20);          // rgba(...,0.08)
     inline const juce::Colour gridLine =
         juce::Colour::fromRGBA (234, 228, 217, 15);          // rgba(...,0.06)
 
     // Perillas
-    inline const juce::Colour knobCap       { 0xffddd6c9 }; // --knob-cap
-    inline const juce::Colour knobCapShadow { 0xffa69f92 }; // --knob-cap-shadow
-    inline const juce::Colour knobIndicator { 0xff252320 }; // --knob-indicator
+    inline const juce::Colour knobCap       { 0xffe9e0cf }; // --knob-cap
+    inline const juce::Colour knobCapShadow { 0xffb3a58f }; // --knob-cap-shadow
+    inline const juce::Colour knobIndicator { 0xff2b2620 }; // --knob-indicator
 
     // Color por efecto (V11): tonos joya apagados que conviven
     // con carbon/ambar/hueso y se distinguen de un vistazo en la
     // pildora, la zona pintada y el panel de parametros. Nada de
     // neon: saturacion media, luminosidad pareja sobre el display.
-    inline const juce::Colour fxSwell   { 0xffe59a4f }; // ambar (CSS)
-    inline const juce::Colour fxThrow   { 0xffd97b4f }; // cobre
-    inline const juce::Colour fxDelay   { 0xff7ba05b }; // verde salvia
-    inline const juce::Colour fxDelay2  { 0xff2ea8a4 }; // turquesa
-    inline const juce::Colour fxReverb  { 0xff9b7eb8 }; // violeta apagado
-    inline const juce::Colour fxReverse { 0xff5b7db1 }; // azul acero
-    inline const juce::Colour fxStutter { 0xffc4554d }; // rojo poncho
-    inline const juce::Colour fxTape    { 0xffc9a227 }; // ocre/mostaza
-    inline const juce::Colour fxDoubler { 0xffc47a8a }; // rosa viejo
-    inline const juce::Colour fxOctave  { 0xff93a8cc }; // celeste grisaceo
+    inline const juce::Colour fxSwell   { 0xfff09a3e }; // ambar (CSS)
+    inline const juce::Colour fxThrow   { 0xffe07a45 }; // cobre
+    inline const juce::Colour fxDelay   { 0xff84b45e }; // verde salvia
+    inline const juce::Colour fxDelay2  { 0xff25b8b0 }; // turquesa
+    inline const juce::Colour fxReverb  { 0xffa982c9 }; // violeta apagado
+    inline const juce::Colour fxReverse { 0xff6d8fc4 }; // azul acero
+    inline const juce::Colour fxStutter { 0xffd94f45 }; // rojo poncho
+    inline const juce::Colour fxTape    { 0xffd9ae2b }; // ocre/mostaza
+    inline const juce::Colour fxDoubler { 0xffd18496 }; // rosa viejo
+    inline const juce::Colour fxOctave  { 0xff9db4d9 }; // celeste grisaceo
     // V16: PHONE gris medio frio; el hueso anterior se confundia
     // con la onda blanca neutra de la voz.
-    inline const juce::Colour fxPhone   { 0xff77808a }; // gris frio medio
-    inline const juce::Colour fxScratch { 0xff9fb84a }; // lima apagado
+    inline const juce::Colour fxPhone   { 0xff828d99 }; // gris frio medio
+    inline const juce::Colour fxScratch { 0xffa9c44e }; // lima apagado
 
     inline juce::Colour effectColour (trazo::Effect e)
     {
@@ -103,14 +103,14 @@ namespace gaucho
     }
 
     // Proporciones del CSS (px)
-    inline constexpr int sideCheekWidth = 24;
+    inline constexpr int sideCheekWidth = 32;
     inline constexpr int headerHeight = 74;
     inline constexpr int presetBarHeight = 0;
     inline constexpr int footerHeight = 32;
-    inline constexpr float knobDiameter = 66.0f;
-    inline constexpr float knobHeroDiameter = 78.0f;
-    inline constexpr float knobCapDiameter = 44.0f;
-    inline constexpr float meterWidth = 6.0f;
+    inline constexpr float knobDiameter = 72.0f;
+    inline constexpr float knobHeroDiameter = 72.0f;
+    inline constexpr float knobCapDiameter = 48.0f;
+    inline constexpr float meterWidth = 10.0f;
 
     // Tipografia: Inter si esta en el sistema, fallback Helvetica/Arial;
     // lecturas en JetBrains Mono, fallback Consolas/Courier. La familia
@@ -533,10 +533,10 @@ namespace gaucho
                 g.strokePath (wellLight, juce::PathStrokeType (1.0f));
             }
             // Glow sutil del color del efecto (hero mas presente).
-            g.setColour (ring.withAlpha (hero ? 0.26f : 0.12f));
+            g.setColour (ring.withAlpha (0.20f));
             g.fillEllipse (juce::Rectangle<float> (diameter, diameter)
                                .withCentre (centre)
-                               .expanded (hero ? 6.0f : 3.5f));
+                               .expanded (5.0f));
             // Ticks de PampaUI: 11 marcas plata tenue alrededor.
             g.setColour (textSecondary.withAlpha (0.55f));
             for (int i = 0; i <= 10; ++i)
@@ -570,13 +570,13 @@ namespace gaucho
                             startAngle, angle, true);
                 g.setColour (accentAmber.withAlpha (0.95f));
                 g.strokePath (arc, juce::PathStrokeType (
-                    3.4f, juce::PathStrokeType::curved,
+                    5.0f, juce::PathStrokeType::curved,
                     juce::PathStrokeType::rounded));
             }
             // Cuerpo con borde estriado sutil (estrella de PampaUI,
             // mas fina: 28 dientes apenas insinuados, sin grano).
             const float bodyR = radius * 0.80f;
-            g.setColour (juce::Colours::black.withAlpha (0.45f));
+            g.setColour (juce::Colours::black.withAlpha (0.62f));
             g.fillEllipse (juce::Rectangle<float> (bodyR * 2.0f, bodyR * 2.0f)
                                .withCentre (centre.translated (1.0f, 2.5f)));
             juce::Path grip;
@@ -596,9 +596,9 @@ namespace gaucho
             const float capD = diameter * knobCapDiameter / knobDiameter
                                * 1.06f;
             auto cap = juce::Rectangle<float> (capD, capD).withCentre (centre);
-            juce::ColourGradient capGrad (juce::Colour (0xfff2ede2),
+            juce::ColourGradient capGrad (juce::Colour (0xfffff7e8),
                                           cap.getX(), cap.getY(),
-                                          juce::Colour (0xff8f887c),
+                                          juce::Colour (0xff9a8d78),
                                           cap.getRight(), cap.getBottom(),
                                           false);
             g.setGradientFill (capGrad);
@@ -613,7 +613,7 @@ namespace gaucho
                 capClip.addEllipse (cap);
                 g.reduceClipRegion (capClip);
                 juce::ColourGradient sheen (
-                    juce::Colours::white.withAlpha (0.34f),
+                    juce::Colours::white.withAlpha (0.46f),
                     cap.getX(), cap.getY(),
                     juce::Colours::white.withAlpha (0.0f),
                     cap.getCentreX(), cap.getCentreY(), false);

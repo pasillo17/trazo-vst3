@@ -157,6 +157,12 @@ private:
         trazo::StereoBuffer delta;          // solo lo agregado (audio - dry)
         juce::int64 startSample = -1;       // posicion en el proyecto
         double startPpq = 0.0;              // idem en PPQ (para exportar)
+        // V19: para el anti-click de exportacion, donde empieza y
+        // termina cada tramo capturado dentro del archivo (pre-roll
+        // + intervalos de memoria). Sin esto el WAV cortaba la voz
+        // de golpe donde terminaba la captura y seguia la cola.
+        juce::int64 padSamples = 0;
+        std::vector<trazo::MemoryInterval> coverage;
     };
 
     static constexpr double maxCaptureSeconds = 300.0; // 5 minutos

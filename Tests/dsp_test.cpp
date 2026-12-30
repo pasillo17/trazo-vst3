@@ -1576,7 +1576,319 @@ int main()
                      hasAntesRev ? "si" : "NO",
                      trazo::presets().size());
         if (! hasAntes || ! hasAntesRev) ++failures;
-        if (trazo::presets().size() != 23) ++failures;
+        if (trazo::presets().size() != 26) ++failures; // V20: +3 presets stutter
+    }
+
+    // ---- V19 anti-click de exportacion ----
+    // Voz continua NO nula en los bordes (captura que arranca y
+    // termina a mitad de onda): el caso que chasqueaba al exportar.
+    // Antes: primer sample 0.683, ultimo 0.689 y escalon interno de
+    // 0.689-0.851 donde terminaba la captura y seguia la cola.
+    {
+        const double esr = 48000.0;
+        trazo::StereoBuffer esrc;
+        esrc.sampleRate = esr;
+        const std::size_t elen = (std::size_t) (esr * 4.0);
+        for (int c = 0; c < 2; ++c)
+        {
+            esrc.ch[(std::size_t) c].resize (elen);
+            for (std::size_t i = 0; i < elen; ++i)
+            {
+                const double tt = (double) i / esr;
+                esrc.ch[(std::size_t) c][i] = (float) (
+                    0.45 * std::cos (2.0 * trazo::kPi * 220.0 * tt)
+                    + 0.20 * std::cos (2.0 * trazo::kPi * 440.0 * tt + 0.7)
+                    + 0.08 * std::cos (2.0 * trazo::kPi * 1320.0 * tt));
+            }
+        }
+        auto checkExport = [&] (trazo::StereoBuffer out,
+                                std::vector<std::size_t> boundaries,
+                                const char* name)
+        {
+            trazo::applyExportAntiClick (out, boundaries);
+            const float first = std::max (std::abs (out.ch[0].front()),
+                                          std::abs (out.ch[1].front()));
+            const float last = std::max (std::abs (out.ch[0].back()),
+                                         std::abs (out.ch[1].back()));
+            float borderStep = 0.0f;
+            for (const std::size_t b : boundaries)
+                if (b > 0 && b < out.length())
+                    for (int c = 0; c < 2; ++c)
+                        borderStep = std::max (borderStep, std::abs (
+                            out.ch[(std::size_t) c][b]
+                            - out.ch[(std::size_t) c][b - 1]));
+            double dc = 0.0;
+            for (const auto& c : out.ch)
+                for (float v : c) dc += v;
+            dc /= (double) (2 * out.length());
+            if (first >= 0.001f || last >= 0.001f
+                || borderStep >= 0.02f || std::abs (dc) >= 0.002)
+            {
+                std::printf ("V19 EXPORT %s first=%.5f last=%.5f "
+                             "borde=%.5f dc=%.6f\n",
+                             name, first, last, borderStep, dc);
+                ++failures;
+            }
+            return out;
+        };
+        float worstBorder = 0.0f;
+        for (int i = 0; i < trazo::kNumEffects; ++i)
+        {
+            const auto fx = trazo::effectFromIndex (i);
+            for (int pos = 0; pos < 2; ++pos) // zona medio / al final
+            {
+                trazo::Region r;
+                r.effect = fx;
+                r.start = pos ? 3.0 : 1.0;
+                r.end = pos ? 4.0 : 2.0;
+                const auto d = trazo::defaultSettings (fx);
+                r.mix = d.mix;
+                r.params = d.params;
+                const std::size_t pad = (std::size_t) std::ceil (
+                    trazo::renderPreRollSeconds ({ r }, 120.0) * esr);
+                const std::vector<std::size_t> boundaries {
+                    pad, pad + elen };
+                checkExport (trazo::renderRegions (esrc, { r }, 120.0, false),
+                             boundaries, trazo::effectName (fx));
+                checkExport (trazo::renderRegions (esrc, { r }, 120.0, true),
+                             boundaries, trazo::effectName (fx));
+            }
+        }
+        // Combo con hueco de memoria: bordes de seccion internos.
+        {
+            auto hsrc = esrc;
+            for (int c = 0; c < 2; ++c)
+                for (std::size_t i = (std::size_t) (1.5 * esr);
+                     i < (std::size_t) (2.5 * esr); ++i)
+                    hsrc.ch[(std::size_t) c][i] = 0.0f;
+            std::vector<trazo::Region> regs;
+            for (auto fx : { trazo::Effect::Swell, trazo::Effect::Delay,
+                             trazo::Effect::Reverb, trazo::Effect::Stutter })
+            {
+                trazo::Region r;
+                r.effect = fx; r.start = 3.0; r.end = 4.0;
+                const auto d = trazo::defaultSettings (fx);
+                r.mix = d.mix; r.params = d.params;
+                regs.push_back (r);
+            }
+            const std::size_t pad = (std::size_t) std::ceil (
+                trazo::renderPreRollSeconds (regs, 120.0) * esr);
+            const std::vector<std::size_t> boundaries {
+                pad, pad + (std::size_t) (1.5 * esr),
+                pad + (std::size_t) (2.5 * esr), pad + elen };
+            const auto combo = checkExport (
+                trazo::renderRegions (hsrc, regs, 120.0, false),
+                boundaries, "combo+hueco");
+            checkExport (trazo::renderRegions (hsrc, regs, 120.0, true),
+                         boundaries, "combo+hueco fx");
+            // Cola no cortada: ultimos 10 ms ya en silencio practico.
+            const double tailRms = rms (combo.ch[0],
+                combo.length() - (std::size_t) (0.010 * esr),
+                combo.length());
+            if (tailRms > 0.005) ++failures;
+            std::printf ("V19 EXPORT combo cola10ms=%.6f\n", tailRms);
+        }
+        // Bordes de zona que cortaban (render interno, sin export):
+        // DOUBLER terminaba el wet de golpe (escalon 0.168) y
+        // REVERSE apagaba el wet y la cola entraba de golpe (0.117).
+        for (auto fx : { trazo::Effect::Doubler, trazo::Effect::Reverse })
+        {
+            trazo::Region r;
+            r.effect = fx; r.start = 1.0; r.end = 2.0;
+            const auto d = trazo::defaultSettings (fx);
+            r.mix = d.mix; r.params = d.params;
+            const auto out = trazo::renderRegions (esrc, { r }, 120.0, true);
+            const std::size_t at = (std::size_t) (2.0 * esr);
+            float step = 0.0f;
+            for (int c = 0; c < 2; ++c)
+                for (std::size_t i = at - 2; i < at + 3; ++i)
+                    step = std::max (step, std::abs (
+                        out.ch[(std::size_t) c][i]
+                        - out.ch[(std::size_t) c][i - 1]));
+            worstBorder = std::max (worstBorder, step);
+            std::printf ("V19 ZONA %s escalon en borde=%.4f\n",
+                         trazo::effectName (fx), step);
+            if (step > 0.06f) ++failures;
+        }
+        std::printf ("V19 EXPORT anti-click ok (12 efectos x2 x2, "
+                     "combo+hueco)\n");
+    }
+
+
+    // ---- V20: STUTTER pulido (consonante, humano, extremos) ----
+    {
+        // Voz sintetica: consonante en 1.18, zona pintada en 1.00
+        // (silencio). V19 repetia silencio; V20 busca el ataque.
+        trazo::StereoBuffer vox;
+        vox.sampleRate = sr;
+        vox.ch[0].assign (len, 0.0f);
+        vox.ch[1].assign (len, 0.0f);
+        std::uint32_t noiseState = 12345u;
+        float lpNoise = 0.0f;
+        auto syllable = [&] (double t0, double f0)
+        {
+            const std::size_t s0 = (std::size_t) (t0 * sr);
+            for (std::size_t i = 0; i < (std::size_t) (0.45 * sr)
+                 && s0 + i < len; ++i)
+            {
+                const double t = (double) i / sr;
+                float v = 0.0f;
+                if (t < 0.035)
+                {
+                    noiseState = noiseState * 1664525u + 1013904223u;
+                    const float white = (float) ((noiseState >> 9)
+                                                 & 0xffff) / 32768.0f
+                                        - 1.0f;
+                    lpNoise += 0.35f * (white - lpNoise);
+                    v = lpNoise * 0.9f
+                        * (float) std::exp (-t * 55.0);
+                }
+                const double env = std::min (1.0, t / 0.012)
+                                   * std::exp (-t * 2.2);
+                for (int h = 1; h <= 12; ++h)
+                {
+                    const double f = f0 * h;
+                    const double form =
+                        std::exp (-std::pow ((f - 730.0) / 260.0, 2.0))
+                        + 0.7 * std::exp (-std::pow ((f - 1090.0) / 320.0, 2.0));
+                    v += (float) (env * 0.16 * form / h
+                                  * std::sin (2.0 * trazo::kPi * f * t
+                                              + h * 0.3));
+                }
+                vox.ch[0][s0 + i] += v;
+                vox.ch[1][s0 + i] += v * 0.96f;
+            }
+        };
+        syllable (1.18, 196.0);
+        syllable (2.50, 220.0);
+        auto v20Params = [] (int div, int mode, float gate,
+                             float build, float pitch, float filt,
+                             float pan)
+        {
+            std::array<float, trazo::kMaxEffectParams> pr {};
+            pr[0] = trazo::stutterDivisionParam (div);
+            pr[1] = trazo::stutterModeParam (mode);
+            pr[2] = gate; pr[3] = build;
+            pr[4] = trazo::stutterPitchParam (pitch);
+            pr[5] = filt; pr[6] = pan;
+            return pr;
+        };
+        const double onset = trazo::stutterOnsetOffsetSec (
+            vox, 1.00, 0.045, 0.190);
+        const double onsetPrecise = trazo::stutterOnsetOffsetSec (
+            vox, 1.18, 0.045, 0.190);
+        std::printf ("V20 ONSET imprecisa=%+.3f s precisa=%+.3f s\n",
+                     onset, onsetPrecise);
+        if (onset < 0.12 || onset > 0.22) ++failures;
+        if (std::abs (onsetPrecise) > 0.03) ++failures;
+        auto renderVox = [&] (double start, double end,
+                              const std::array<float,
+                                  trazo::kMaxEffectParams>& pr)
+        {
+            trazo::Region r;
+            r.effect = trazo::Effect::Stutter;
+            r.start = start; r.end = end; r.mix = 1.0f;
+            r.params = pr;
+            return trazo::renderRegions (vox, { r }, 120.0);
+        };
+        const auto imprecise = renderVox (
+            1.0, 2.0, v20Params (3, 0, 0.72f, 0.5f, 0.0f, 0.56f, 0.32f));
+        const double impreciseRms = rms (imprecise.ch[0],
+            (std::size_t) (1.0 * sr), (std::size_t) (1.5 * sr));
+        std::printf ("V20 ZONA IMPRECISA rms=%.4f (V19: 0.0000)\n",
+                     impreciseRms);
+        if (impreciseRms < 0.015) ++failures;
+        // Variacion determinista acotada: mismo schedule dos veces,
+        // micro pitch/timing/nivel dentro de rangos musicales.
+        const auto schedA = trazo::stutterSchedule (
+            2.0, 120.0, v20Params (3, 0, 0.72f, 0.8f, 0.0f, 0.56f, 0.4f),
+            777u);
+        const auto schedB = trazo::stutterSchedule (
+            2.0, 120.0, v20Params (3, 0, 0.72f, 0.8f, 0.0f, 0.56f, 0.4f),
+            777u);
+        double maxMicroPitch = 0.0, maxTiming = 0.0;
+        bool sameSched = schedA.size() == schedB.size();
+        for (std::size_t i = 0; i < schedA.size() && i < schedB.size(); ++i)
+        {
+            sameSched = sameSched
+                && schedA[i].gain == schedB[i].gain
+                && schedA[i].pitchSemitones == schedB[i].pitchSemitones
+                && schedA[i].timingOffsetSec == schedB[i].timingOffsetSec;
+            maxMicroPitch = std::max (maxMicroPitch,
+                std::abs (schedA[i].pitchSemitones));
+            maxTiming = std::max (maxTiming,
+                std::abs (schedA[i].timingOffsetSec));
+        }
+        std::printf ("V20 HUMANO determinista=%s microPitch=%.2f st "
+                     "microTiming=%.1f ms\n",
+                     sameSched ? "si" : "NO", maxMicroPitch,
+                     maxTiming * 1000.0);
+        if (! sameSched || maxMicroPitch > 0.25 || maxTiming > 0.010)
+            ++failures;
+        // Extremo de la captura real: ANTES x2, 1/4 a 95 BPM,
+        // gate 3%, build 100%, pan 78%. No debe saltar 632->79 ms.
+        {
+            std::array<float, trazo::kMaxEffectParams> pr {};
+            pr[0] = trazo::stutterDivisionParam (0);
+            pr[1] = trazo::stutterModeParam (trazo::kStutterModeBefore);
+            pr[2] = 0.03f; pr[3] = 1.0f;
+            pr[4] = trazo::stutterPitchParam (0.0);
+            pr[5] = trazo::stutterBeforeParam (2);
+            pr[6] = 0.78f;
+            const auto extreme = trazo::stutterSchedule (
+                0.8, 95.0, pr, 4242u);
+            std::printf ("V20 EXTREMO ANTES x2 dur %.0f->%.0f ms "
+                         "gain %.2f->%.2f pan %.2f->%.2f\n",
+                         extreme.front().durationSec * 1000.0,
+                         extreme.back().durationSec * 1000.0,
+                         extreme.front().gain, extreme.back().gain,
+                         extreme.front().pan, extreme.back().pan);
+            if (extreme.back().durationSec
+                < extreme.front().durationSec / 4.0) ++failures;
+            if (std::abs (extreme.back().pan) > 0.15f) ++failures;
+            trazo::Region r;
+            r.effect = trazo::Effect::Stutter;
+            r.start = 2.50; r.end = 3.30; r.mix = 1.0f; r.params = pr;
+            const auto out = trazo::renderRegions (vox, { r }, 95.0);
+            const auto [peak, finite] = peakOf (out);
+            double sumL = 0.0, sumR = 0.0, sumM = 0.0;
+            for (std::size_t i = (std::size_t) (1.6 * sr);
+                 i < (std::size_t) (2.50 * sr); ++i)
+            {
+                sumL += (double) out.ch[0][i] * out.ch[0][i];
+                sumR += (double) out.ch[1][i] * out.ch[1][i];
+                const double m = 0.5 * (out.ch[0][i] + out.ch[1][i]);
+                sumM += m * m;
+            }
+            const double monoLoss = 10.0 * std::log10 (
+                sumM / std::max (1e-12, 0.5 * (sumL + sumR)));
+            double syllDiff = 0.0;
+            for (std::size_t i = (std::size_t) (2.50 * sr);
+                 i < (std::size_t) (2.95 * sr); ++i)
+                syllDiff = std::max (syllDiff, (double) std::abs (
+                    out.ch[0][i] - vox.ch[0][i]));
+            std::printf ("V20 EXTREMO render peak=%.3f mono=%+.2f dB "
+                         "silabaDiff=%.5f\n", peak, monoLoss, syllDiff);
+            if (! finite || peak > 1.0f || monoLoss < -3.0
+                || syllDiff > 0.001) ++failures;
+        }
+        // Presets V20.
+        int stutterPresets = 0;
+        bool hasFilo = false, hasConsonante = false, hasPulperia = false;
+        for (const auto& preset : trazo::presets())
+        {
+            if (preset.effect != trazo::Effect::Stutter) continue;
+            ++stutterPresets;
+            if (std::string (preset.name) == "Antes con filo") hasFilo = true;
+            if (std::string (preset.name) == "Consonante al frente") hasConsonante = true;
+            if (std::string (preset.name) == "Roll de pulperia") hasPulperia = true;
+        }
+        std::printf ("V20 PRESETS stutter=%d filo=%s consonante=%s "
+                     "pulperia=%s total=%zu\n",
+                     stutterPresets, hasFilo ? "si" : "NO",
+                     hasConsonante ? "si" : "NO",
+                     hasPulperia ? "si" : "NO", trazo::presets().size());
+        if (! hasFilo || ! hasConsonante || ! hasPulperia) ++failures;
     }
 
     std::printf (failures ? "FALLAS: %d\n" : "TODOS LOS EFECTOS OK\n", failures);

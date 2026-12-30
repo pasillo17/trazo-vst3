@@ -602,9 +602,11 @@ void TrazoProcessor::renderWorkerLoop()
         }
 
         trazo::StereoBuffer snapshot;
+        std::vector<trazo::MemoryInterval> coverageSnapshot;
         {
             const std::lock_guard<std::mutex> lock (captureBufferMutex);
             snapshot = memory.snapshot();
+            coverageSnapshot = memory.intervals();
         }
         snapshot.sampleRate = currentSampleRate;
 
@@ -629,6 +631,8 @@ void TrazoProcessor::renderWorkerLoop()
                                         timeSigNumerator.load())
             * currentSampleRate);
         clip->startSample = captureStartSample.load() - padSamples;
+        clip->padSamples = padSamples;
+        clip->coverage = coverageSnapshot;
         // Inicio del archivo en PPQ: el pre-roll del swell va antes de
         // la captura, asi el WAV arrastrado cae en tiempo si se suelta
         // en este compas (el editor lo muestra en el boton y el nombre).
@@ -1178,6 +1182,20 @@ TrazoProcessor::getExportClip() const
     out->audio = clip->audio;
     out->delta = clip->delta;
     out->startPpq = clip->startPpq;
+    // V19 anti-click: la copia exportada (clip y solo-FX, misma
+    // envolvente) lleva fades de archivo y micro-crossfades en los
+    // bordes de captura. El clip interno no se toca: en el DAW la
+    // voz sigue fuera del rango y ya suena continuo.
+    std::vector<std::size_t> boundaries;
+    for (const auto& iv : clip->coverage)
+    {
+        boundaries.push_back ((std::size_t) std::max<juce::int64> (
+            0, clip->padSamples + iv.start));
+        boundaries.push_back ((std::size_t) std::max<juce::int64> (
+            0, clip->padSamples + iv.end));
+    }
+    trazo::applyExportAntiClick (out->audio, boundaries);
+    trazo::applyExportAntiClick (out->delta, boundaries);
     return out;
 }
 

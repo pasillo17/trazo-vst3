@@ -16,6 +16,84 @@ Se lee **FACON** sin acento en todas partes (el acento se veía
 corrupto en Ableton), marca **GAUCHO PLUGINS**, y en el header y al
 pie dice **HECHO EN ARGENTINA**.
 
+## Que cambio en la V20
+
+**STUTTER pulido a fondo + pasada visual con mas vida.**
+Version 0.20.0. IDs `Trzo`/`Trz1`, tag `TRAZO`, estado guardado
+(version 16), memoria, persistencia y anti-click de exportacion
+V19 intactos. Zonas viejas abren igual; el gesto suena mejor
+(consonante, humano, build acotado), no identico sample a sample.
+
+STUTTER:
+
+- **Slice fuente en la consonante:** si la zona cayo en silencio
+  o vocal suave, busca el ataque cercano (energia + agudos,
+  ventana acotada) y repite eso. La salida no se mueve. Rombo
+  claro en la onda marca la consonante elegida. Zona precisa no
+  se mueve.
+- **Humano determinista:** micro pitch (centesimas), microtiming/
+  swing y acento de nivel por repeticion, segun BUILD. Misma zona
+  = mismo gesto en cada render; ninguna repeticion es un clon.
+- **Gate punch:** ataque corto que no come la consonante y tail
+  exponencial. Gate casi cerrado es chop legible con cuerpo.
+- **Build musical:** nivel exponencial, aceleracion acotada a las
+  repeticiones que hay (ANTES x2 con build al maximo ya no salta
+  de 632 a 79 ms), pan que converge al centro al desembocar,
+  filtro con barrido y resonancia suave, compensacion formante
+  al pitchear y compensacion de nivel mas suave (no aplasta).
+- Defaults nuevos solo para zonas nuevas y presets: Consonante
+  al frente, Roll de pulperia y Antes con filo, ademas de los
+  de siempre retocados. Panel igual: 6 knobs.
+
+Visual (captura real vs referencia oficial, "mas vida"):
+
+- Paleta mas encendida sin neon: ambar/naranja vivo, colores FX
+  mas saturados, onda crema luminosa y densa, zonas cristal con
+  glow propio y borde luminoso, quebracho mas ancho (32 px) con
+  guarda vertical marcada, guarda diamante grande visible en el
+  header, knobs metalicos grandes e iguales con arco naranja
+  grueso y valores naranja grandes, VU papel calido luminoso con
+  medidores mas anchos, paneles inferiores mas altos.
+- Transporte: el play circular ambar central quedaba tapado por
+  el boton Loop (bug de layout); ahora se ve y funciona como
+  preview interno. Subtitulos de drag cortos, sin truncar.
+- Sin bandera, sin LA PLATA, drag clip/FX separados, chips,
+  divisiones, modos ANTES y medidores reales preservados.
+
+## Que cambio en la V19
+
+**Arreglo del chasquido al exportar.** Version 0.19.0. IDs,
+estado guardado (version 16), memoria y sonido musical intactos.
+
+Causa medida con voz continua que arranca y termina a mitad de
+onda: adentro del DAW el render suena continuo porque fuera del
+rango capturado sigue la voz original, pero el WAV arrastrado o
+guardado es un archivo solo y exponia los cortes: primer sample
+en 0.683 (salto desde silencio), ultimo en 0.689 y, peor, un
+escalon interno de 0.689 a 0.851 entre samples donde terminaba
+la captura y seguia solo la cola del efecto. Simetrico al
+empezar tras el pre-roll del swell y en los bordes de huecos de
+la memoria de secciones. Ademas DOUBLER cortaba su wet de golpe
+al final de la zona (escalon 0.168) y REVERSE apagaba el wet en
+el borde y la cola entraba de golpe (0.117).
+
+Arreglo:
+
+- La copia exportada (clip completo y solo-FX, misma envolvente
+  para que sigan sumando) lleva fade-in coseno de 4 ms, fade-out
+  coseno de 8 ms y un micro-crossfade coseno de 8 ms centrado en
+  cada borde de captura donde el escalon medido supera 0.015.
+  Si la voz ya estaba en silencio en ese borde, no se toca nada.
+  Sin mover timing ni agregar latencia.
+- Efectos aditivos (DOUBLER, delays, reverb, octava): fade-out
+  coseno de 10 ms al final del wet.
+- REVERSE: el wet sigue continuo hacia su cola; lo que cruza
+  suave en el borde de la zona es la voz seca.
+- Tests V19 en `Tests/dsp_test.cpp`: 12 efectos, zona al medio y
+  al final, clip y solo-FX, combo con hueco de memoria: primer
+  y ultimo sample en 0, escalon en bordes de captura < 0.001,
+  cola final en silencio practico y DC despreciable.
+
 ## Que cambio en la V18
 
 **Hardware analogico argentino** (referencia visual oficial),
