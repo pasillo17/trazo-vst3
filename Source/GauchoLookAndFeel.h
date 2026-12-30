@@ -61,6 +61,7 @@ namespace gaucho
     inline const juce::Colour fxDoubler { 0xffc47a8a }; // rosa viejo
     inline const juce::Colour fxOctave  { 0xff93a8cc }; // celeste grisaceo
     inline const juce::Colour fxPhone   { 0xffb8aa96 }; // gris calido/hueso
+    inline const juce::Colour fxScratch { 0xff9fb84a }; // lima apagado
 
     inline juce::Colour effectColour (trazo::Effect e)
     {
@@ -77,6 +78,7 @@ namespace gaucho
             case trazo::Effect::Doubler: return fxDoubler;
             case trazo::Effect::Octave:  return fxOctave;
             case trazo::Effect::Phone:   return fxPhone;
+            case trazo::Effect::Scratch: return fxScratch;
             default:                     return accentAmber;
         }
     }

@@ -875,7 +875,7 @@ void TrazoProcessor::getStateInformation (juce::MemoryBlock& destData)
     // Tag historico del estado guardado: no cambiar, romperia
     // el recall de proyectos de versiones anteriores.
     juce::XmlElement xml ("TRAZO");
-    xml.setAttribute ("version", 13); // V13: volumen swell -12/+8
+    xml.setAttribute ("version", 15); // V15: STUTTER desarrollado
     xml.setAttribute ("monitor", (int) getMonitorMode());
     for (auto effect : trazo::kEffects)
     {
@@ -968,18 +968,23 @@ void TrazoProcessor::setStateInformation (const void* data, int sizeInBytes)
                 trazo::EffectSettings settings =
                     trazo::defaultSettings (legacy);
                 settings.mix = (float) el->getDoubleAttribute ("mix", 0.85);
-                if (stateVersion < 8
-                    && (trazo::isEchoEffect (legacy)
-                        || trazo::isSwellEffect (legacy)))
+                if ((stateVersion < 8
+                     && (trazo::isEchoEffect (legacy)
+                         || trazo::isSwellEffect (legacy)))
+                    || (stateVersion < 15
+                        && trazo::isStutterEffect (legacy)))
                 {
                     // V7-: parametros viejos -> equivalentes V8.
+                    // V14-: stutter de 3 parametros -> V15.
                     const std::array<float, 3> old {
                         (float) el->getDoubleAttribute ("p0", 0.5),
                         (float) el->getDoubleAttribute ("p1", 0.5),
                         (float) el->getDoubleAttribute ("p2", 0.5) };
-                    settings.params = trazo::isEchoEffect (legacy)
-                        ? trazo::migrateLegacyEchoParams (legacy, old)
-                        : trazo::migrateLegacySwellParams (old);
+                    settings.params = trazo::isStutterEffect (legacy)
+                        ? trazo::migrateLegacyStutterParams (old)
+                        : trazo::isEchoEffect (legacy)
+                            ? trazo::migrateLegacyEchoParams (legacy, old)
+                            : trazo::migrateLegacySwellParams (old);
                 }
                 else
                 {
@@ -1013,9 +1018,11 @@ void TrazoProcessor::setStateInformation (const void* data, int sizeInBytes)
                 // el resto queda en el default del efecto.
                 const auto defaults = trazo::defaultSettings (r.effect);
                 r.params = defaults.params;
-                if (stateVersion < 8
-                    && (trazo::isEchoEffect (r.effect)
-                        || trazo::isSwellEffect (r.effect)))
+                if ((stateVersion < 8
+                     && (trazo::isEchoEffect (r.effect)
+                         || trazo::isSwellEffect (r.effect)))
+                    || (stateVersion < 15
+                        && trazo::isStutterEffect (r.effect)))
                 {
                     const std::array<float, 3> old {
                         (float) el->getDoubleAttribute (
@@ -1023,9 +1030,11 @@ void TrazoProcessor::setStateInformation (const void* data, int sizeInBytes)
                                 "param", defaults.params[0])),
                         (float) el->getDoubleAttribute ("p1", 0.5),
                         (float) el->getDoubleAttribute ("p2", 0.5) };
-                    r.params = trazo::isEchoEffect (r.effect)
-                        ? trazo::migrateLegacyEchoParams (r.effect, old)
-                        : trazo::migrateLegacySwellParams (old);
+                    r.params = trazo::isStutterEffect (r.effect)
+                        ? trazo::migrateLegacyStutterParams (old)
+                        : trazo::isEchoEffect (r.effect)
+                            ? trazo::migrateLegacyEchoParams (r.effect, old)
+                            : trazo::migrateLegacySwellParams (old);
                 }
                 else
                 {

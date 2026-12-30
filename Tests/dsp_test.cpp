@@ -1,4 +1,4 @@
-// Prueba del motor DSP V13 sin JUCE: renderiza los 11 efectos sobre una
+// Prueba del motor DSP V15 sin JUCE: renderiza los 12 efectos sobre una
 // voz sintetica y verifica niveles, ausencia de clipping, valores
 // validos, que cada efecto realmente cambia el audio, colas, swell
 // prolijo V4 (crecimiento, pico antes del gap, HPF), delta exacto,
@@ -246,7 +246,7 @@ int main()
         if (! gone.empty()) ++failures;
     }
 
-    // Los 11 juntos, como una sesion real cargada.
+    // Los 12 juntos, como una sesion real cargada.
     {
         std::vector<trazo::Region> regions;
         for (int i = 0; i < trazo::kNumEffects; ++i)
@@ -276,7 +276,7 @@ int main()
         std::printf ("LEGACY crush no-op peak=%.3f finite=%s\n", peak,
                      finite ? "si" : "NO");
         if (! finite || peak > 1.0f) ++failures;
-        if (trazo::kNumEffects != 11) ++failures;
+        if (trazo::kNumEffects != 12) ++failures;
     }
 
     // Tiempo de render de una sesion cargada (referencia de velocidad).
@@ -295,7 +295,7 @@ int main()
         const auto out = trazo::renderRegions (src, regions, 120.0);
         const double ms = std::chrono::duration<double, std::milli> (
             std::chrono::steady_clock::now() - t0).count();
-        std::printf ("RENDER 11 zonas / 6 s: %.1f ms (len=%.2fs)\n",
+        std::printf ("RENDER 12 zonas / 6 s: %.1f ms (len=%.2fs)\n",
                      ms, out.duration());
     }
 
@@ -993,6 +993,368 @@ int main()
                      hasTape ? "si" : "NO", hasReverse ? "si" : "NO",
                      trazo::presets().size());
         if (! hasTape || ! hasReverse) ++failures;
+    }
+
+
+    // ---- V14: SCRATCH varispeed pintable ----
+    {
+        const double cycle = trazo::scratchDivisionBeats (3) * 0.5; // 1/8 a 120
+        auto paramsFor = [] (int pattern, float depth, float push,
+                             float pull, float corte, float vinilo)
+        {
+            std::array<float, trazo::kMaxEffectParams> pr {};
+            pr[0] = trazo::scratchDivisionParam (3);
+            pr[1] = trazo::scratchPatternParam (pattern);
+            pr[2] = depth; pr[3] = push; pr[4] = pull;
+            pr[5] = corte; pr[6] = vinilo;
+            return pr;
+        };
+        // Direccion: BABY empuja (velocidad > 1) y vuelve
+        // (velocidad negativa) dentro del mismo ciclo.
+        const auto baby = paramsFor (0, 0.45f, 0.5f, 0.5f, 0.55f, 0.0f);
+        double velMax = -1e9, velMin = 1e9;
+        for (int k = 0; k < 200; ++k)
+        {
+            const auto pt = trazo::scratchPointAt (
+                cycle * k / 200.0, cycle, baby);
+            velMax = std::max (velMax, pt.velocity);
+            velMin = std::min (velMin, pt.velocity);
+            if (std::abs (pt.gate - 1.0f) > 0.001f) ++failures;
+        }
+        std::printf ("V14 SCRATCH baby velMax=%.2f velMin=%.2f\n",
+                     velMax, velMin);
+        if (velMax < 1.8 || velMin > -0.3) ++failures;
+        // Asimetria push/pull: empuje fuerte acorta el golpe.
+        const auto pushy = paramsFor (0, 0.45f, 1.0f, 0.0f, 0.55f, 0.0f);
+        const auto pully = paramsFor (0, 0.45f, 0.0f, 1.0f, 0.55f, 0.0f);
+        double pushVel = -1e9, pullVel = 1e9;
+        for (int k = 0; k < 400; ++k)
+        {
+            pushVel = std::max (pushVel, trazo::scratchPointAt (
+                cycle * k / 400.0, cycle, pushy).velocity);
+            pullVel = std::min (pullVel, trazo::scratchPointAt (
+                cycle * k / 400.0, cycle, pully).velocity);
+        }
+        std::printf ("V14 SCRATCH asimetria pushVel=%.2f pullVel=%.2f\n",
+                     pushVel, pullVel);
+        if (pushVel < velMax + 0.3 || pullVel > velMin - 0.3) ++failures;
+        // CHIRP corta al volver; TRANSFORMER corta ritmico.
+        const auto chirp = paramsFor (1, 0.5f, 0.5f, 0.5f, 1.0f, 0.0f);
+        const float chirpPush = trazo::scratchPointAt (
+            cycle * 0.25, cycle, chirp).gate;
+        const float chirpPull = trazo::scratchPointAt (
+            cycle * 0.85, cycle, chirp).gate;
+        const auto transf = paramsFor (2, 0.5f, 0.5f, 0.5f, 1.0f, 0.0f);
+        float transfMin = 1.0f, transfMax = 0.0f;
+        int scribbleSignChanges = 0;
+        double prevVel = 0.0;
+        const auto scribble = paramsFor (3, 0.5f, 0.5f, 0.5f, 0.5f, 0.0f);
+        for (int k = 0; k < 400; ++k)
+        {
+            const float g = trazo::scratchPointAt (
+                cycle * k / 400.0, cycle, transf).gate;
+            transfMin = std::min (transfMin, g);
+            transfMax = std::max (transfMax, g);
+            const double v = trazo::scratchPointAt (
+                cycle * k / 400.0, cycle, scribble).velocity - 1.0;
+            if (k > 0 && ((v > 0.0) != (prevVel > 0.0)))
+                ++scribbleSignChanges;
+            prevVel = v;
+        }
+        std::printf ("V14 SCRATCH chirp push=%.2f pull=%.2f "
+                     "transformer min=%.2f max=%.2f scribble giros=%d\n",
+                     chirpPush, chirpPull, transfMin, transfMax,
+                     scribbleSignChanges);
+        if (chirpPush < 0.9f || chirpPull > 0.1f) ++failures;
+        if (transfMin > 0.1f || transfMax < 0.9f) ++failures;
+        if (scribbleSignChanges < 5) ++failures; // 3 vaivenes = 6 giros
+        // Render: nivel parejo, sin clicks, mono-seguro, sin clip
+        // ni con depth/mix/vinilo al maximo.
+        for (int pattern = 0; pattern < 4; ++pattern)
+        {
+            trazo::Region r;
+            r.effect = trazo::Effect::Scratch;
+            r.start = 2.0; r.end = 3.0; r.mix = 1.0f;
+            r.params = paramsFor (pattern, 1.0f, 1.0f, 1.0f, 1.0f, 1.0f);
+            const auto out = trazo::renderRegions (src, { r }, 120.0);
+            const auto [peak, finite] = peakOf (out);
+            double maxStep = 0.0;
+            // Hasta 2.75: a 2.8 la voz sintetica corta la frase
+            // de golpe y ese escalon es de la fuente, no un click.
+            for (std::size_t i = (std::size_t) (2.05 * sr) + 1;
+                 i < (std::size_t) (2.75 * sr); ++i)
+                maxStep = std::max (maxStep, (double) std::abs (
+                    out.ch[0][i] - out.ch[0][i - 1]));
+            const double dry = rms (src.ch[0], (std::size_t) (2.0 * sr),
+                                    (std::size_t) (2.8 * sr));
+            const double wet = rms (out.ch[0], (std::size_t) (2.0 * sr),
+                                    (std::size_t) (2.8 * sr));
+            const double db = 20.0 * std::log10 (wet / dry);
+            // Mono: perdida contra el estereo del gesto.
+            double sumL = 0.0, sumR = 0.0, sumM = 0.0;
+            for (std::size_t i = (std::size_t) (2.0 * sr);
+                 i < (std::size_t) (2.8 * sr); ++i)
+            {
+                sumL += (double) out.ch[0][i] * out.ch[0][i];
+                sumR += (double) out.ch[1][i] * out.ch[1][i];
+                const double m = 0.5 * (out.ch[0][i] + out.ch[1][i]);
+                sumM += m * m;
+            }
+            const double monoLoss = 10.0 * std::log10 (
+                sumM / (0.5 * (sumL + sumR)));
+            std::printf ("V14 SCRATCH %-11s peak=%.3f pasoMax=%.4f "
+                         "nivel=%+.2f dB mono=%+.2f dB\n",
+                         trazo::scratchPatternName (pattern), peak,
+                         maxStep, db, monoLoss);
+            if (! finite || peak > 1.0f) ++failures;
+            if (maxStep > 0.30) ++failures; // paso del varispeed, sin escalon de click
+            if (std::abs (db) > 3.0) ++failures;
+            if (monoLoss < -3.0) ++failures;
+        }
+        // Compatibilidad: indice nuevo al final, presets propios.
+        if (trazo::legacyEffectFromIndex (16) != trazo::Effect::Scratch)
+            ++failures;
+        if (trazo::legacyEffectFromIndex (15) != trazo::Effect::Delay2)
+            ++failures;
+        if (! trazo::isKeptEffect (trazo::Effect::Scratch)) ++failures;
+        bool hasCoro = false, hasFrenada = false;
+        for (const auto& preset : trazo::presets())
+        {
+            if (std::string (preset.name) == "Scratch de coro"
+                && preset.effect == trazo::Effect::Scratch) hasCoro = true;
+            if (std::string (preset.name) == "Frenada scratch"
+                && preset.effect == trazo::Effect::Scratch) hasFrenada = true;
+        }
+        std::printf ("V14 PRESETS coro=%s frenada=%s total=%zu\n",
+                     hasCoro ? "si" : "NO", hasFrenada ? "si" : "NO",
+                     trazo::presets().size());
+        if (! hasCoro || ! hasFrenada) ++failures;
+    }
+
+
+    // ---- V15: STUTTER desarrollado ----
+    {
+        auto stutterParams = [] (int division, int mode, float gate,
+                                 float build, float pitch, float filtro,
+                                 float pan)
+        {
+            std::array<float, trazo::kMaxEffectParams> pr {};
+            pr[0] = trazo::stutterDivisionParam (division);
+            pr[1] = trazo::stutterModeParam (mode);
+            pr[2] = gate; pr[3] = build;
+            pr[4] = trazo::stutterPitchParam (pitch);
+            pr[5] = filtro; pr[6] = pan;
+            return pr;
+        };
+        // Repeticiones contadas por division (zona 2 s, 120 BPM).
+        const auto clasico16 = trazo::stutterSchedule (
+            2.0, 120.0, stutterParams (3, 0, 0.65f, 0.0f, 0.0f, 0.5f, 0.0f),
+            12345u);
+        const auto clasico8 = trazo::stutterSchedule (
+            2.0, 120.0, stutterParams (1, 0, 0.65f, 0.0f, 0.0f, 0.5f, 0.0f),
+            12345u);
+        std::printf ("V15 STUTTER clasico 1/16=%zu slices 1/8=%zu slices\n",
+                     clasico16.size(), clasico8.size());
+        if (clasico16.size() != 16 || clasico8.size() != 8) ++failures;
+        for (const auto& sl : clasico16)
+            if (std::abs (sl.sourceSec) > 1e-9) ++failures;
+        // BUILD acelera: intervalos decrecen por etapas, nivel
+        // sube y queda hueco antes del final (drop).
+        const auto buildSched = trazo::stutterSchedule (
+            2.0, 120.0, stutterParams (1, 1, 0.85f, 1.0f, 4.0f, 0.72f, 0.35f),
+            12345u);
+        const double firstDur = buildSched.front().durationSec;
+        const double lastDur = buildSched.back().durationSec;
+        const double buildEnd = buildSched.back().startSec + lastDur;
+        std::printf ("V15 BUILD slices=%zu dur %.3f->%.3f s gain %.2f->%.2f "
+                     "huecoFinal=%.3f s\n",
+                     buildSched.size(), firstDur, lastDur,
+                     buildSched.front().gain, buildSched.back().gain,
+                     2.0 - buildEnd);
+        if (lastDur > firstDur / 4.0) ++failures;
+        if (buildSched.back().gain < buildSched.front().gain * 1.5f)
+            ++failures;
+        if (2.0 - buildEnd < 0.05) ++failures; // hueco antes del drop
+        bool nonIncreasing = true;
+        for (std::size_t i = 1; i < buildSched.size(); ++i)
+            if (buildSched[i].durationSec
+                > buildSched[i - 1].durationSec + 1e-9)
+                nonIncreasing = false;
+        if (! nonIncreasing) ++failures;
+        // PALINDROMO: ida 0..7 y vuelta con reversa.
+        const auto pal = trazo::stutterSchedule (
+            1.0, 120.0, stutterParams (3, 2, 0.65f, 0.0f, 0.0f, 0.5f, 0.0f),
+            999u);
+        std::printf ("V15 PALINDROMO slices=%zu fuente[4]=%.3f rev=%s\n",
+                     pal.size(),
+                     pal.size() > 4 ? pal[4].sourceSec : -1.0,
+                     pal.size() > 4 && pal[4].reversed ? "si" : "NO");
+        if (pal.size() < 8) ++failures;
+        else
+        {
+            // Ventana de 4: 0,1,2,3,2,1,0,1 (reversa al volver).
+            if (std::abs (pal[3].sourceSec - 0.375) > 1e-9) ++failures;
+            if (std::abs (pal[4].sourceSec - 0.250) > 1e-9) ++failures;
+            if (! pal[4].reversed) ++failures;
+            if (std::abs (pal[6].sourceSec - 0.0) > 1e-9) ++failures;
+        }
+        // AZAR determinista: misma semilla, mismo gesto y render.
+        const auto azarA = trazo::stutterSchedule (
+            2.0, 120.0, stutterParams (3, 3, 0.65f, 0.4f, 0.0f, 0.5f, 0.3f),
+            trazo::stutterSeedForZone (2.0, 4.0));
+        const auto azarB = trazo::stutterSchedule (
+            2.0, 120.0, stutterParams (3, 3, 0.65f, 0.4f, 0.0f, 0.5f, 0.3f),
+            trazo::stutterSeedForZone (2.0, 4.0));
+        bool azarSame = azarA.size() == azarB.size();
+        int azarReversed = 0;
+        for (std::size_t i = 0; i < azarA.size() && i < azarB.size(); ++i)
+        {
+            azarSame = azarSame
+                && azarA[i].sourceSec == azarB[i].sourceSec
+                && azarA[i].reversed == azarB[i].reversed;
+            if (azarA[i].reversed) ++azarReversed;
+            if (i > 0 && azarA[i].sourceSec == azarA[i - 1].sourceSec)
+                ++failures; // nunca el mismo slice dos veces
+        }
+        std::printf ("V15 AZAR slices=%zu determinista=%s reversas=%d\n",
+                     azarA.size(), azarSame ? "si" : "NO", azarReversed);
+        if (! azarSame) ++failures;
+        // GATE: huecos ritmicos, fuente = la frase misma.
+        const auto gateSched = trazo::stutterSchedule (
+            2.0, 120.0, stutterParams (3, 4, 0.8f, 0.0f, 0.0f, 0.5f, 0.0f),
+            7u);
+        int gateHoles = 0;
+        for (const auto& sl : gateSched)
+        {
+            if (sl.gain <= 0.001f) ++gateHoles;
+            if (std::abs (sl.sourceSec - sl.startSec) > 1e-9) ++failures;
+        }
+        std::printf ("V15 GATE slices=%zu huecos=%d\n",
+                     gateSched.size(), gateHoles);
+        if (gateHoles < 3) ++failures;
+        // Gate width recorta energia (render).
+        auto renderStutter = [&] (const std::array<float,
+                                   trazo::kMaxEffectParams>& pr,
+                                  float mix)
+        {
+            trazo::Region r;
+            r.effect = trazo::Effect::Stutter;
+            r.start = 2.0; r.end = 3.0; r.mix = mix; r.params = pr;
+            return trazo::renderRegions (src, { r }, 120.0);
+        };
+        const auto gateNarrow = renderStutter (
+            stutterParams (3, 0, 0.0f, 0.0f, 0.0f, 0.5f, 0.0f), 1.0f);
+        const auto gateWide = renderStutter (
+            stutterParams (3, 0, 1.0f, 0.0f, 0.0f, 0.5f, 0.0f), 1.0f);
+        const double narrowRms = rms (gateNarrow.ch[0],
+            (std::size_t) (2.0 * sr), (std::size_t) (2.8 * sr));
+        const double wideRms = rms (gateWide.ch[0],
+            (std::size_t) (2.0 * sr), (std::size_t) (2.8 * sr));
+        std::printf ("V15 GATE WIDTH rms angosto=%.4f ancho=%.4f\n",
+                     narrowRms, wideRms);
+        if (narrowRms > wideRms * 0.85) ++failures;
+        // Pitch ramp: seno 220 Hz, +12 st al final = cruces x~2.
+        {
+            trazo::StereoBuffer sine;
+            sine.sampleRate = sr;
+            sine.ch[0].resize (len);
+            sine.ch[1].resize (len);
+            for (std::size_t i = 0; i < len; ++i)
+            {
+                const float v = 0.4f * (float) std::sin (
+                    2.0 * trazo::kPi * 220.0 * (double) i / sr);
+                sine.ch[0][i] = v;
+                sine.ch[1][i] = v;
+            }
+            trazo::Region r;
+            r.effect = trazo::Effect::Stutter;
+            r.start = 2.0; r.end = 4.0; r.mix = 1.0f;
+            r.params = stutterParams (1, 0, 1.0f, 0.0f, 12.0f, 0.5f, 0.0f);
+            const auto out = trazo::renderRegions (sine, { r }, 120.0);
+            auto crossings = [&] (double a, double b)
+            {
+                int count = 0;
+                for (std::size_t i = (std::size_t) (a * sr) + 1;
+                     i < (std::size_t) (b * sr); ++i)
+                    if ((out.ch[0][i - 1] < 0.0f) != (out.ch[0][i] < 0.0f))
+                        ++count;
+                return count;
+            };
+            const int early = crossings (2.05, 2.45);
+            const int late = crossings (3.55, 3.95);
+            std::printf ("V15 PITCH cruces inicio=%d final=%d ratio=%.2f\n",
+                         early, late,
+                         early > 0 ? (double) late / early : 0.0);
+            if (early <= 0 || late < early * 14 / 10) ++failures;
+        }
+        // Extremos: 5 modos con todo al maximo, sin clip/clicks,
+        // mono-seguro con pan pleno.
+        const char* modeNames[5] = { "CLASICO", "BUILD", "PALINDROMO",
+                                     "AZAR", "GATE" };
+        for (int mode = 0; mode < 5; ++mode)
+        {
+            const auto out = renderStutter (
+                stutterParams (6, mode, 1.0f, 1.0f, 12.0f, 1.0f, 1.0f),
+                1.0f);
+            const auto [peak, finite] = peakOf (out);
+            double maxStep = 0.0;
+            for (std::size_t i = (std::size_t) (2.02 * sr) + 1;
+                 i < (std::size_t) (2.75 * sr); ++i)
+                maxStep = std::max (maxStep, (double) std::abs (
+                    out.ch[0][i] - out.ch[0][i - 1]));
+            double sumL = 0.0, sumR = 0.0, sumM = 0.0;
+            for (std::size_t i = (std::size_t) (2.0 * sr);
+                 i < (std::size_t) (2.8 * sr); ++i)
+            {
+                sumL += (double) out.ch[0][i] * out.ch[0][i];
+                sumR += (double) out.ch[1][i] * out.ch[1][i];
+                const double m = 0.5 * (out.ch[0][i] + out.ch[1][i]);
+                sumM += m * m;
+            }
+            const double monoLoss = 10.0 * std::log10 (
+                sumM / std::max (1e-12, 0.5 * (sumL + sumR)));
+            std::printf ("V15 STUTTER %-10s peak=%.3f pasoMax=%.4f "
+                         "mono=%+.2f dB\n",
+                         modeNames[mode], peak, maxStep, monoLoss);
+            if (! finite || peak > 1.0f) ++failures;
+            if (maxStep > 0.35) ++failures;
+            if (monoLoss < -3.0) ++failures;
+        }
+        // Migracion V14: rate/gate/build viejos -> equivalentes.
+        const auto migrated = trazo::migrateLegacyStutterParams (
+            { 0.375f, 0.35f, 0.40f });
+        std::printf ("V15 MIGRACION div=%s modo=%s gate=%.2f build=%.2f "
+                     "pitch=%.0f st pan=%.2f\n",
+                     trazo::stutterDivisionName (
+                         trazo::stutterDivisionIndex (migrated[0])),
+                     trazo::stutterModeName (
+                         trazo::stutterModeIndex (migrated[1])),
+                     trazo::stutterGateWidth (migrated[2]),
+                     migrated[3],
+                     trazo::stutterPitchSemitones (migrated[4]),
+                     migrated[6]);
+        if (trazo::stutterDivisionIndex (migrated[0]) != 3) ++failures;
+        if (trazo::stutterModeIndex (migrated[1]) != 0) ++failures;
+        if (std::abs (trazo::stutterGateWidth (migrated[2]) - 0.7375)
+            > 0.01) ++failures;
+        if (std::abs (migrated[3] - 0.40f) > 0.001f) ++failures;
+        if (std::abs (trazo::stutterPitchSemitones (migrated[4])) > 0.01)
+            ++failures;
+        if (migrated[6] != 0.0f) ++failures;
+        // Presets nuevos.
+        bool hasCoro = false, hasRoll = false, hasTartamudo = false;
+        for (const auto& preset : trazo::presets())
+        {
+            if (preset.effect != trazo::Effect::Stutter) continue;
+            if (std::string (preset.name) == "Stutter de coro") hasCoro = true;
+            if (std::string (preset.name) == "Roll al drop") hasRoll = true;
+            if (std::string (preset.name) == "Tartamudo criollo")
+                hasTartamudo = true;
+        }
+        std::printf ("V15 PRESETS coro=%s roll=%s tartamudo=%s total=%zu\n",
+                     hasCoro ? "si" : "NO", hasRoll ? "si" : "NO",
+                     hasTartamudo ? "si" : "NO", trazo::presets().size());
+        if (! hasCoro || ! hasRoll || ! hasTartamudo) ++failures;
     }
 
     std::printf (failures ? "FALLAS: %d\n" : "TODOS LOS EFECTOS OK\n", failures);

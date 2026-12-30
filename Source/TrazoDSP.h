@@ -1,5 +1,5 @@
 #pragma once
-// FACON V13 (GAUCHO PLUGINS) - motor de efectos offline, calidad de estudio.
+// FACON V15 (GAUCHO PLUGINS) - motor de efectos offline, calidad de estudio.
 // Es el toque final creativo sobre una voz YA mezclada: reverse reverb,
 // delays creativos, detalle tipo Feid. Todo se renderiza offline (sin
 // limite de CPU de tiempo real), con crossfades en los bordes de cada
@@ -38,19 +38,19 @@ inline constexpr double kPi = 3.14159265358979323846;
 enum class Effect
 {
     Throw, Reverse, Stutter, Tape, Demon, Doubler, Phone, Delay, Reverb,
-    Swell, Filter, Pan, Gate, Crush, Octave, Delay2
+    Swell, Filter, Pan, Gate, Crush, Octave, Delay2, Scratch
 };
 
-// V11: 11 efectos (entra DELAY 2, capa creativa independiente).
-// Los valores del enum NO cambian (compatibilidad con proyectos
-// V1-V10); DEMON/GATE/FILTER/PAN/CRUSH quedan solo como valores
-// legacy para poder leer estados viejos. Delay2 va al final (15).
-inline constexpr int kNumEffects = 11;
-inline constexpr int kEffectSlots = 16; // indices del enum + legacy
+// V14: 12 efectos (entra SCRATCH, varispeed pintable). Los
+// valores del enum NO cambian (compatibilidad con proyectos
+// V1-V13); DEMON/GATE/FILTER/PAN/CRUSH quedan solo como valores
+// legacy para poder leer estados viejos. Delay2 = 15, Scratch = 16.
+inline constexpr int kNumEffects = 12;
+inline constexpr int kEffectSlots = 17; // indices del enum + legacy
 inline constexpr std::array<Effect, kNumEffects> kEffects {
     Effect::Swell, Effect::Throw, Effect::Delay, Effect::Delay2,
     Effect::Reverb, Effect::Reverse, Effect::Stutter, Effect::Tape, Effect::Doubler,
-    Effect::Octave, Effect::Phone
+    Effect::Octave, Effect::Phone, Effect::Scratch
 };
 inline bool isKeptEffect (Effect e)
 {
@@ -87,6 +87,7 @@ inline const char* effectName (Effect e)
         case Effect::Crush:   return "CRUSH";
         case Effect::Octave:  return "OCTAVA";
         case Effect::Delay2:  return "DELAY 2";
+        case Effect::Scratch: return "SCRATCH";
     }
     return "?";
 }
@@ -290,6 +291,384 @@ inline std::array<float, kMaxEffectParams> migrateLegacySwellParams (
     return params;
 }
 
+
+// ---- SCRATCH V14: varispeed pintable (mecanismo de bandeja) ----
+// La posicion de lectura oscila adelante/atras sobre la zona al
+// tempo del DAW y el tono sigue a la velocidad, como vinilo bajo
+// la mano. Layout de parametros (snapshot por zona):
+//   0 division (ciclo)  1 patron  2 recorrido/depth
+//   3 empuje (push)     4 tiron (pull)  5 corte/crossfader
+//   6 vinilo (crackle)
+inline constexpr int kScratchDivisionCount = 8;
+inline int scratchDivisionIndex (float p)
+{
+    return std::min (kScratchDivisionCount - 1,
+                     (int) (clampParam01 (p) * (float) kScratchDivisionCount));
+}
+inline float scratchDivisionParam (int index)
+{
+    index = std::max (0, std::min (kScratchDivisionCount - 1, index));
+    return ((float) index + 0.5f) / (float) kScratchDivisionCount;
+}
+inline const char* scratchDivisionName (int index)
+{
+    static const char* names[kScratchDivisionCount] = {
+        "1/32", "1/16", "1/16.", "1/8", "3/16", "1/4", "1/4.", "1/2"
+    };
+    return names[std::max (0, std::min (kScratchDivisionCount - 1, index))];
+}
+inline double scratchDivisionBeats (int index)
+{
+    static const double beats[kScratchDivisionCount] = {
+        0.125, 0.25, 0.375, 0.5, 0.75, 1.0, 1.5, 2.0
+    };
+    return beats[std::max (0, std::min (kScratchDivisionCount - 1, index))];
+}
+inline constexpr int kScratchPatternCount = 4;
+inline int scratchPatternIndex (float p)
+{
+    return std::min (kScratchPatternCount - 1,
+                     (int) (clampParam01 (p) * (float) kScratchPatternCount));
+}
+inline float scratchPatternParam (int index)
+{
+    index = std::max (0, std::min (kScratchPatternCount - 1, index));
+    return ((float) index + 0.5f) / (float) kScratchPatternCount;
+}
+inline const char* scratchPatternName (int index)
+{
+    static const char* names[kScratchPatternCount] = {
+        "BABY", "CHIRP", "TRANSFORMER", "SCRIBBLE"
+    };
+    return names[std::max (0, std::min (kScratchPatternCount - 1, index))];
+}
+inline bool isScratchEffect (Effect e) { return e == Effect::Scratch; }
+
+// Punto del gesto en un instante: desplazamiento de lectura
+// respecto del ancla que avanza con la zona, velocidad total
+// (1 = normal, 0 = parado, negativo = hacia atras; el tono la
+// sigue) y gate del crossfader. Funcion pura: el DSP la usa para
+// sonar, la UI para dibujar el zigzag y el punto vaiven, y los
+// tests para medir direccion/cortes. Lo que se dibuja es lo que suena.
+struct ScratchPoint
+{
+    double offsetSec = 0.0;
+    double velocity = 1.0;
+    float gate = 1.0f;
+};
+inline ScratchPoint scratchPointAt (
+    double localSec, double cycleSec,
+    const std::array<float, kMaxEffectParams>& params)
+{
+    ScratchPoint point;
+    if (cycleSec <= 0.0)
+        return point;
+    const int pattern = scratchPatternIndex (params[1]);
+    const float depth = clampParam01 (params[2]);
+    const double pushStrength = 0.35 + 1.30 * clampParam01 (params[3]);
+    const double pullStrength = 0.35 + 1.30 * clampParam01 (params[4]);
+    const float corte = clampParam01 (params[5]);
+    // Empuje mas fuerte = golpe mas corto y rapido (y al reves);
+    // ambos juntos escalan cuanto audio barre el gesto.
+    double pushFrac = pullStrength / (pushStrength + pullStrength);
+    pushFrac = std::max (0.22, std::min (0.78, pushFrac));
+    // Excursion acotada: ni con todo al maximo la velocidad pasa
+    // de ~6x, donde el varispeed ya aliasa feo.
+    double excursion = cycleSec * (0.20 + 1.05 * (double) depth)
+                       * (0.65 + 0.35 * 0.5
+                              * (pushStrength + pullStrength));
+    double cycles = localSec / cycleSec;
+    if (pattern == 3) // SCRIBBLE: vaiven rapido y corto
+    {
+        cycles *= 3.0;
+        excursion *= 0.45;
+    }
+    const double u = cycles - std::floor (cycles);
+    auto shapeAt = [&] (double phase)
+    {
+        if (phase < pushFrac)
+            return 0.5 - 0.5 * std::cos (kPi * phase / pushFrac);
+        return 0.5 + 0.5 * std::cos (
+            kPi * (phase - pushFrac) / (1.0 - pushFrac));
+    };
+    const double shape = shapeAt (u);
+    point.offsetSec = (shape - 0.5) * excursion;
+    // Velocidad por derivada numerica del desplazamiento.
+    const double eps = 1.0 / 4096.0;
+    double uNext = u + eps;
+    if (uNext >= 1.0) uNext -= 1.0;
+    const double freqMult = pattern == 3 ? 3.0 : 1.0;
+    point.velocity = 1.0 + (shapeAt (uNext) - shape) * excursion
+                           / (eps * cycleSec / freqMult);
+    // Gate del crossfader segun patron; CORTE manda el filo:
+    // 0 = transiciones anchas y piso alto, 1 = corte seco.
+    auto smoothGate = [] (double x, double width)
+    {
+        const double t = std::max (0.0, std::min (1.0, x / width));
+        return (float) (t * t * (3.0 - 2.0 * t));
+    };
+    if (pattern == 1) // CHIRP: suena al empujar, corta al volver
+    {
+        const double width = 0.20 - 0.17 * (double) corte;
+        const float floorGate = 0.35f * (1.0f - corte);
+        float g;
+        if (u < pushFrac)
+            g = smoothGate (u, width);
+        else
+            g = 1.0f - smoothGate (u - pushFrac, width);
+        point.gate = floorGate + (1.0f - floorGate) * g;
+    }
+    else if (pattern == 2) // TRANSFORMER: cortes ritmicos
+    {
+        const double cutPhase = u * 4.0 - std::floor (u * 4.0);
+        const double width = 0.45 - 0.38 * (double) corte;
+        const float floorGate = 0.30f * (1.0f - corte);
+        float g = cutPhase < 0.55
+            ? smoothGate (cutPhase, width)
+            : 1.0f - smoothGate (cutPhase - 0.55, width);
+        point.gate = floorGate + (1.0f - floorGate) * g;
+    }
+    else if (pattern == 3) // SCRIBBLE: leve dip en los giros
+    {
+        const double turn = std::min (
+            std::abs (u - pushFrac),
+            std::min (u, 1.0 - u));
+        point.gate = 1.0f - corte * 0.45f
+                         * (float) std::exp (-turn * turn / 0.004);
+    }
+    return point; // BABY: gate abierto, ida y vuelta suave
+}
+
+
+// ---- STUTTER V15: slices al tempo, build, palindromo, azar, gate ----
+// Investigacion aplicada: clasico 1/16 repetido con fades 2-5 ms y
+// build de nivel; roll que acelera 1/8->1/16->1/32->1/64 con pitch
+// y filtro subiendo y hueco antes del drop; Stutter Edit (gate
+// width/tail, buffer position, reverse, pan, palindrome); Soundy
+// (rate, repeats, build, gate, fade, filter, pitch, pan); Beat
+// Repeat (grid, gate, pitch decay, filtro que adelgaza).
+// Layout de parametros (snapshot por zona):
+//   0 division (pildoras)  1 modo (pildoras)  2 gate/ancho
+//   3 build                4 pitch (rampa)    5 filtro/brillo
+//   6 pan ping-pong
+inline constexpr int kStutterDivisionCount = 7;
+inline int stutterDivisionIndex (float p)
+{
+    return std::min (kStutterDivisionCount - 1,
+                     (int) (clampParam01 (p) * (float) kStutterDivisionCount));
+}
+inline float stutterDivisionParam (int index)
+{
+    index = std::max (0, std::min (kStutterDivisionCount - 1, index));
+    return ((float) index + 0.5f) / (float) kStutterDivisionCount;
+}
+inline const char* stutterDivisionName (int index)
+{
+    static const char* names[kStutterDivisionCount] = {
+        "1/4", "1/8", "1/8.", "1/16", "1/16.", "1/32", "1/64"
+    };
+    return names[std::max (0, std::min (kStutterDivisionCount - 1, index))];
+}
+inline double stutterDivisionBeats (int index)
+{
+    static const double beats[kStutterDivisionCount] = {
+        1.0, 0.5, 0.75, 0.25, 0.375, 0.125, 0.0625
+    };
+    return beats[std::max (0, std::min (kStutterDivisionCount - 1, index))];
+}
+inline constexpr int kStutterModeCount = 5;
+inline int stutterModeIndex (float p)
+{
+    return std::min (kStutterModeCount - 1,
+                     (int) (clampParam01 (p) * (float) kStutterModeCount));
+}
+inline float stutterModeParam (int index)
+{
+    index = std::max (0, std::min (kStutterModeCount - 1, index));
+    return ((float) index + 0.5f) / (float) kStutterModeCount;
+}
+inline const char* stutterModeName (int index)
+{
+    static const char* names[kStutterModeCount] = {
+        "CLASICO", "BUILD", "PALINDROMO", "AZAR", "GATE"
+    };
+    return names[std::max (0, std::min (kStutterModeCount - 1, index))];
+}
+inline bool isStutterEffect (Effect e) { return e == Effect::Stutter; }
+// Gate: fraccion audible del slice (width+tail musicales).
+inline double stutterGateWidth (float p)
+{
+    return 0.20 + 0.80 * (double) clampParam01 (p);
+}
+inline float stutterGateParam (double width)
+{
+    return clampParam01 ((float) ((width - 0.20) / 0.80));
+}
+// Pitch: rampa total en semitonos a lo largo de la zona.
+inline double stutterPitchSemitones (float p)
+{
+    return ((double) clampParam01 (p) - 0.5) * 24.0; // -12..+12
+}
+inline float stutterPitchParam (double semitones)
+{
+    return clampParam01 ((float) (0.5 + semitones / 24.0));
+}
+// Semilla determinista por zona: AZAR suena igual en cada render
+// y en cada apertura del proyecto (misma zona = mismo gesto).
+inline std::uint32_t stutterSeedForZone (double start, double end)
+{
+    std::uint32_t h = 2166136261u;
+    auto mix = [&h] (std::uint32_t v)
+    {
+        for (int i = 0; i < 4; ++i)
+        {
+            h ^= (v >> (8 * i)) & 0xffu;
+            h *= 16777619u;
+        }
+    };
+    mix ((std::uint32_t) std::llround (start * 1000.0));
+    mix ((std::uint32_t) std::llround (end * 1000.0));
+    return h == 0 ? 0x9e3779b9u : h;
+}
+
+// Un slice del gesto. Funcion pura compartida: el DSP suena esto,
+// la UI dibuja los ticks de corte y el punto que salta, y los
+// tests cuentan repeticiones. Lo dibujado es lo que suena.
+struct StutterSlice
+{
+    double startSec = 0.0;    // desde el inicio de la zona
+    double durationSec = 0.0; // largo del paso en la grilla
+    double sourceSec = 0.0;   // desde donde lee, rel. a la zona
+    float gain = 1.0f;        // build de nivel (0 = hueco de gate)
+    double pitchSemitones = 0.0;
+    float pan = 0.0f;         // -1 izq .. +1 der (ping-pong)
+    bool reversed = false;
+};
+inline std::vector<StutterSlice> stutterSchedule (
+    double zoneSec, double bpm,
+    const std::array<float, kMaxEffectParams>& params,
+    std::uint32_t seed)
+{
+    std::vector<StutterSlice> out;
+    if (zoneSec <= 0.01)
+        return out;
+    const double beat = bpm > 0.0 ? 60.0 / bpm : 0.5;
+    const int mode = stutterModeIndex (params[1]);
+    const float build = clampParam01 (params[3]);
+    const double pitchTotal = stutterPitchSemitones (params[4]);
+    const float panAmount = clampParam01 (params[6]);
+    const double baseDur = std::max (0.008,
+        stutterDivisionBeats (stutterDivisionIndex (params[0])) * beat);
+    // BUILD: hueco de silencio antes del drop (hasta un slice base).
+    double audibleEnd = zoneSec;
+    if (mode == 1 && build > 0.02f)
+        audibleEnd = zoneSec - std::min (baseDur, zoneSec * 0.14)
+                                * (double) build;
+    // Slices fuente disponibles en la zona (para palindromo/azar).
+    const int sourceCount = std::max (1,
+        (int) std::floor (zoneSec / baseDur));
+    std::uint32_t rng = seed == 0 ? 0x9e3779b9u : seed;
+    auto nextRandom = [&rng]
+    {
+        rng = rng * 1664525u + 1013904223u;
+        return rng >> 9;
+    };
+    // Patron GATE: huecos ritmicos sobre la frase (sin repetir).
+    static const float gatePattern[8] = {
+        1.0f, 1.0f, 0.0f, 1.0f, 0.0f, 1.0f, 1.0f, 0.0f
+    };
+    double t = 0.0;
+    int index = 0;
+    int prevSource = -1;
+    while (t < audibleEnd - 0.004 && index < 4096)
+    {
+        const double progress = std::max (0.0, std::min (1.0,
+            t / std::max (0.01, audibleEnd)));
+        // BUILD acelera por etapas musicales: cada etapa parte la
+        // division a la mitad (1/8->1/16->1/32->1/64 buzz).
+        double dur = baseDur;
+        if (mode == 1 && build > 0.02f)
+        {
+            const int stages = 1 + (int) std::lround (build * 3.0f);
+            const int stage = std::min (stages - 1,
+                (int) (progress * (double) stages));
+            dur = baseDur / (double) (1 << stage);
+        }
+        dur = std::min (dur, audibleEnd - t);
+        if (dur < 0.004)
+            break;
+        StutterSlice slice;
+        slice.startSec = t;
+        slice.durationSec = dur;
+        // Build de nivel: -6 dB al nacer hasta full, segun BUILD.
+        const double levelDb = -6.0 * (double) build * (1.0 - progress);
+        slice.gain = (float) std::pow (10.0, levelDb / 20.0);
+        slice.pitchSemitones = pitchTotal * progress;
+        slice.pan = (index % 2 == 0 ? -1.0f : 1.0f) * panAmount;
+        switch (mode)
+        {
+            case 0: // CLASICO: repite el slice inicial
+            case 1: // BUILD: idem, acelerando
+                slice.sourceSec = 0.0;
+                break;
+            case 2: // PALINDROMO: ventana de slices ida y vuelta,
+                    // reversa al volver (como Stutter Edit)
+            {
+                const int window = std::max (2, std::min (8,
+                    sourceCount / 2));
+                const int period = std::max (1, 2 * window - 2);
+                int pos = index % period;
+                if (pos >= window)
+                {
+                    pos = period - pos;
+                    slice.reversed = true;
+                }
+                slice.sourceSec = pos * baseDur;
+                break;
+            }
+            case 3: // AZAR determinista, sin repetir el anterior
+            {
+                int pos = sourceCount <= 1 ? 0
+                    : (int) (nextRandom() % (std::uint32_t) sourceCount);
+                if (sourceCount > 1 && pos == prevSource)
+                    pos = (pos + 1) % sourceCount;
+                prevSource = pos;
+                slice.sourceSec = pos * baseDur;
+                slice.reversed = (nextRandom() & 3u) == 0u; // 25%
+                break;
+            }
+            default: // GATE: la frase misma, cortada en ritmo
+                slice.sourceSec = t;
+                slice.gain *= gatePattern[index % 8];
+                break;
+        }
+        out.push_back (slice);
+        t += dur;
+        ++index;
+    }
+    return out;
+}
+
+// Migracion V14 -> V15: rate de 4 opciones, gate como apertura
+// (duty = 1 - 0,75*p) y build. Suena parecido: clasico, mismo
+// tiempo, mismo ancho audible, mismo build, sin pitch/pan nuevos.
+inline std::array<float, kMaxEffectParams> migrateLegacyStutterParams (
+    const std::array<float, 3>& old)
+{
+    static const int legacyDivision[4] = { 1, 3, 5, 6 }; // 1/8,1/16,1/32,1/64
+    const int oldRate = std::min (3,
+        (int) (clampParam01 (old[0]) * 4.0f));
+    std::array<float, kMaxEffectParams> params {};
+    params[0] = stutterDivisionParam (legacyDivision[oldRate]);
+    params[1] = stutterModeParam (0); // CLASICO
+    params[2] = stutterGateParam (1.0 - 0.75 * clampParam01 (old[1]));
+    params[3] = clampParam01 (old[2]); // build
+    params[4] = stutterPitchParam (0.0);
+    params[5] = 0.5f; // filtro neutro
+    params[6] = 0.0f; // sin pan: como sonaba
+    return params;
+}
+
 inline EffectSettings defaultSettings (Effect e)
 {
     // Defaults musicales: al pintar sin tocar knobs ya suena a disco,
@@ -309,12 +688,20 @@ inline EffectSettings defaultSettings (Effect e)
         case Effect::Delay2:  s = { 0.48f, { delayDivisionParam (7), 0.55f, 1.0f,
                                             delayLowCutParam (350.0), delayHighCutParam (2200.0),
                                             0.70f, 0.95f } }; break; // 1/4 ping-pong oscuro, otra capa
-        case Effect::Stutter: s = { 0.85f, { 0.50f, 0.35f, 0.40f } }; break;
+        case Effect::Stutter: s = { 0.85f, { stutterDivisionParam (3),
+                                            stutterModeParam (0),
+                                            0.65f, 0.40f,
+                                            stutterPitchParam (0.0),
+                                            0.5f, 0.25f } }; break; // CLASICO 1/16
         case Effect::Tape:    s = { 0.90f, { 0.50f, 0.30f, 0.35f } }; break;
         case Effect::Doubler: s = { 0.45f, { 0.50f, 0.45f, 0.55f } }; break;
         case Effect::Phone:   s = { 0.70f, { 0.50f, 0.45f, 0.50f } }; break;
         case Effect::Reverb:  s = { 0.45f, { 0.55f, 0.55f, 0.30f } }; break;
         case Effect::Octave:  s = { 0.35f, { 0.15f, 0.50f, 0.50f } }; break; // abajo: peso
+        case Effect::Scratch: s = { 0.85f, { scratchDivisionParam (3),
+                                            scratchPatternParam (0),
+                                            0.45f, 0.50f, 0.50f, 0.55f,
+                                            0.12f } }; break; // BABY 1/8
         default: break; // legacy removidos en V5
     }
     return s;
@@ -325,7 +712,7 @@ inline const char* effectParamName (Effect e, int index)
     static const char* names[kEffectSlots][kMaxEffectParams] = {
         { "Tiempo",    "Feedback",   "Modo", "Low-cut", "High-cut", "Ducking", "Ancho" }, // Throw
         { "Largo",     "Tono",       "Tremolo"    }, // Reverse
-        { "Rate",      "Gate",       "Build"      }, // Stutter
+        { "Tiempo",    "Modo",       "Gate", "Build", "Pitch", "Filtro", "Pan" }, // Stutter
         { "Frenada",   "Wow",        "Saturacion" }, // Tape
         { "Semitonos", "Formante",   "Saturacion" }, // Demon
         { "Ancho",     "Detune",     "Modulacion" }, // Doubler
@@ -338,7 +725,8 @@ inline const char* effectParamName (Effect e, int index)
         { "Rate",      "Apertura",   "Patron"     }, // Gate
         { "Bits",      "Downsample", "Tono"       }, // Crush
         { "Octava",    "Tono",       "Ancho"      }, // Octave
-        { "Tiempo",    "Feedback",   "Modo", "Low-cut", "High-cut", "Ducking", "Ancho" }  // Delay2
+        { "Tiempo",    "Feedback",   "Modo", "Low-cut", "High-cut", "Ducking", "Ancho" }, // Delay2
+        { "Tiempo",    "Patron",     "Recorrido", "Empuje", "Tiron", "Corte", "Vinilo" } // Scratch
     };
     return names[(int) e][std::max (0, std::min (kMaxEffectParams - 1, index))];
 }
@@ -374,10 +762,14 @@ inline const std::vector<Preset>& presets()
         { "Peso",               Effect::Octave,  { 0.50f, { 0.15f, 0.42f, 0.35f } } },
         { "Brillo",             Effect::Octave,  { 0.38f, { 0.50f, 0.65f, 0.70f } } },
         { "Telefono roto",      Effect::Phone,   { 0.92f, { 0.72f, 0.65f, 0.30f } } },
-        { "Stutter de transicion", Effect::Stutter, { 0.88f, { 0.62f, 0.30f, 0.65f } } },
+        { "Stutter de coro",   Effect::Stutter, { 0.88f, { stutterDivisionParam (3), stutterModeParam (0), 0.70f, 0.45f, stutterPitchParam (0.0), 0.55f, 0.30f } } },
+        { "Roll al drop",      Effect::Stutter, { 0.92f, { stutterDivisionParam (1), stutterModeParam (1), 0.85f, 0.95f, stutterPitchParam (4.0), 0.72f, 0.35f } } },
+        { "Tartamudo criollo", Effect::Stutter, { 0.85f, { stutterDivisionParam (3), stutterModeParam (2), 0.62f, 0.35f, stutterPitchParam (2.0), 0.50f, 0.55f } } },
         { "Doble de coro",      Effect::Doubler, { 0.55f, { 0.62f, 0.40f, 0.65f } } },
         { "Frenada de coro",    Effect::Tape,    { 0.90f, { 0.65f, 0.35f, 0.45f } } },
         { "Entrada al reves",   Effect::Reverse, { 0.80f, { 0.65f, 0.60f, 0.10f } } },
+        { "Scratch de coro",    Effect::Scratch, { 0.85f, { scratchDivisionParam (3), scratchPatternParam (1), 0.50f, 0.58f, 0.45f, 0.70f, 0.15f } } },
+        { "Frenada scratch",    Effect::Scratch, { 0.90f, { scratchDivisionParam (5), scratchPatternParam (0), 0.70f, 0.40f, 0.65f, 0.35f, 0.25f } } },
     };
     return list;
 }
@@ -394,11 +786,12 @@ inline const char* effectHelp (Effect e)
         case Effect::Delay2:  return "DELAY 2: segunda capa de eco independiente; pinta otro tiempo y filtro sobre la misma frase y suenan los dos.";
         case Effect::Reverb:  return "REVERB: cola plate a hall filtrada, para abrir una palabra o un final.";
         case Effect::Reverse: return "REVERSE: la frase dada vuelta con reverb y tremolo al tempo, gesto de transicion.";
-        case Effect::Stutter: return "STUTTER: repeticiones al tempo que crecen; ideal justo antes del coro.";
+        case Effect::Stutter: return "STUTTER: slices al tempo que se repiten, aceleran o cortan la frase; ideal justo antes del coro.";
         case Effect::Tape:    return "TAPE: frenada de cinta con wow y saturacion, para cerrar una seccion.";
         case Effect::Doubler: return "DOUBLER: doble voz modulada que abre el estereo sin desafinar.";
         case Effect::Octave:  return "OCTAVA: capa paralela abajo para peso o arriba para aire; la voz seca queda intacta.";
         case Effect::Phone:   return "PHONE: telefono roto con saturacion, para intros, puentes y ad-libs.";
+        case Effect::Scratch: return "SCRATCH: pinta la palabra y la bandeja la mueve adelante y atras al tempo; el tono sigue a la mano.";
         default:              return "";
     }
 }
@@ -504,10 +897,16 @@ inline std::string effectParamDisplay (Effect e, int index, float value)
             return buf;
         }
     }
-    if ((e == Effect::Stutter) && index == 0)
+    if (e == Effect::Stutter && index == 0)
+        return stutterDivisionName (stutterDivisionIndex (p));
+    if (e == Effect::Stutter && index == 1)
+        return stutterModeName (stutterModeIndex (p));
+    if (e == Effect::Stutter && index == 4)
     {
-        const char* names[4] = { "1/8", "1/16", "1/32", "1/64" };
-        return names[std::min (3, (int) (p * 4.0f))];
+        const double st = stutterPitchSemitones (p);
+        std::snprintf (buf, sizeof (buf), "%s%.0f st",
+                       st > 0.4 ? "+" : "", st);
+        return buf;
     }
     if (e == Effect::Swell && index == 0)
         return std::string (swellLengthName (swellLengthIndex (p)))
@@ -526,6 +925,10 @@ inline std::string effectParamDisplay (Effect e, int index, float value)
     }
     if (e == Effect::Swell && index == 4)
         return swellCurveName (swellCurveIndex (p));
+    if (e == Effect::Scratch && index == 0)
+        return scratchDivisionName (scratchDivisionIndex (p));
+    if (e == Effect::Scratch && index == 1)
+        return scratchPatternName (scratchPatternIndex (p));
     if (e == Effect::Octave && index == 0)
         return p < 0.34f ? "-12 st" : (p < 0.67f ? "+12 st" : "Ambas");
     return pct();
@@ -1962,45 +2365,135 @@ namespace detail
             }
             case Effect::Stutter:
             {
-                const std::size_t sliceLen = std::max<std::size_t> (
-                    128, (std::size_t) (sr * beat * rateBeats (p0)));
+                // STUTTER V15: slices alineados a la grilla desde el
+                // inicio de la zona (stutterSchedule, la misma cuenta
+                // que dibuja la UI). Fades coseno 2-5 ms adaptativos
+                // por slice, gate width/tail, build de nivel, pitch
+                // varispeed con anti-alias, filtro que adelgaza y
+                // pan ping-pong mono-seguro.
+                const double zoneSec = (double) segLen / sr;
+                const auto schedule = stutterSchedule (
+                    zoneSec, bpm, region.params,
+                    stutterSeedForZone (region.start, region.end));
+                const double gateWidth = stutterGateWidth (region.params[2]);
+                const float build = clamp01 (region.params[3]);
+                const float filtro = clamp01 (region.params[5]);
                 std::array<std::vector<float>, 2> wet;
-                const std::size_t micro = std::max<std::size_t> (16, (std::size_t) (sr * 0.003));
-                for (int c = 0; c < 2; ++c)
+                for (auto& c : wet)
+                    c.assign (segLen, 0.0f);
+                // Filtro por canal, estado continuo entre slices.
+                Biquad hp[2], lp[2];
+                OnePole antiAlias[2];
+                double wetSum = 0.0, drySum = 0.0;
+                std::size_t audibleSamples = 0;
+                for (const auto& slice : schedule)
                 {
-                    auto& w = wet[(std::size_t) c];
-                    const auto& in = seg[(std::size_t) c];
-                    w.assign (segLen, 0.0f);
-                    OnePole buildFilter;
-                    for (std::size_t i = 0; i < segLen; ++i)
+                    const std::size_t sliceStart = (std::size_t)
+                        std::llround (slice.startSec * sr);
+                    const std::size_t sliceLen = std::min<std::size_t> (
+                        (std::size_t) std::llround (slice.durationSec * sr),
+                        segLen > sliceStart ? segLen - sliceStart : 0);
+                    if (sliceLen == 0 || slice.gain <= 0.001f)
+                        continue;
+                    const double progress = zoneSec > 0.0
+                        ? slice.startSec / zoneSec : 0.0;
+                    const double ratio = std::pow (2.0,
+                        slice.pitchSemitones / 12.0);
+                    // Filtro: neutro al centro; izquierda oscurece
+                    // (LP baja), derecha adelgaza (HP sube). El
+                    // build suma barrido: HP sube y LP abre al final.
+                    const double lpHz = filtro < 0.5f
+                        ? std::exp (std::log (900.0)
+                            + (std::log (18000.0) - std::log (900.0))
+                                  * (filtro * 2.0))
+                        : 18000.0;
+                    const double hpHz = (filtro > 0.5f
+                        ? std::exp (std::log (20.0)
+                            + (std::log (1600.0) - std::log (20.0))
+                                  * ((filtro - 0.5f) * 2.0))
+                        : 20.0)
+                        + build * progress * 700.0;
+                    for (int c = 0; c < 2; ++c)
                     {
-                        const std::size_t inSlice = i % sliceLen;
-                        float v = in[inSlice];
-                        // Gate: cada repeticion se apaga segun la apertura.
-                        const double sliceT = (double) inSlice / (double) sliceLen;
-                        const double duty = 1.0 - 0.75 * p1;
-                        if (sliceT > duty)
-                        {
-                            const double gt = (sliceT - duty) / std::max (0.01, 1.0 - duty);
-                            v *= (float) (0.5 + 0.5 * std::cos (kPi * std::min (1.0, gt)));
-                        }
-                        // Micro-fade anti-click en cada empalme.
-                        if (inSlice < micro)
-                            v *= 0.5f - 0.5f * std::cos ((float) kPi * (float) inSlice / (float) micro);
-                        if (inSlice + micro >= sliceLen)
-                            v *= 0.5f - 0.5f * std::cos ((float) kPi
-                                   * (float) (sliceLen - 1 - inSlice) / (float) micro);
-                        // Build: crece en volumen y se abre el filtro.
-                        const double progress = (double) i / (double) segLen;
-                        v *= (float) (1.0 - 0.55 * p2 + 0.55 * p2 * progress);
-                        if (p2 > 0.02f && (i & 63) == 0)
-                            buildFilter.setFreq (sr, 900.0 + 11000.0 * std::pow (progress, 1.5) * p2
-                                                      + 11000.0 * (1.0f - p2));
-                        if (p2 > 0.02f)
-                            v = buildFilter.process (v) * 1.15f;
-                        // V13: makeup +2,5 dB (restaba ~3 dB).
-                        w[i] = v * 1.3335f;
+                        hp[c].set (FilterType::Highpass, sr,
+                                   std::min (4000.0, hpHz), 0.707);
+                        lp[c].set (FilterType::Lowpass, sr, lpHz, 0.707);
+                        antiAlias[c].setFreq (sr, std::min (18000.0,
+                            14000.0 / std::max (1.0, ratio)));
                     }
+                    // Pan ping-pong mono-seguro: se atenua un lado y
+                    // se normaliza la suma, el mono no cancela.
+                    const float atten = 0.45f * std::abs (slice.pan);
+                    float panGain[2] = { 1.0f, 1.0f };
+                    if (slice.pan > 0.0f) panGain[0] -= atten;
+                    else if (slice.pan < 0.0f) panGain[1] -= atten;
+                    const float monoNorm = 2.0f
+                        / std::max (0.5f, panGain[0] + panGain[1]);
+                    panGain[0] *= monoNorm;
+                    panGain[1] *= monoNorm;
+                    const std::size_t audible = std::max<std::size_t> (16,
+                        (std::size_t) (sliceLen * gateWidth));
+                    // Fade adaptativo: 5 ms en slices largos, 2 ms
+                    // en 1/64, nunca mas de un cuarto del slice.
+                    const std::size_t fadeLen = std::max<std::size_t> (8,
+                        std::min<std::size_t> (
+                            (std::size_t) (sr * (slice.durationSec < 0.05
+                                                     ? 0.002 : 0.005)),
+                            audible / 4));
+                    const double srcBase = (double) s
+                        + slice.sourceSec * sr;
+                    for (std::size_t i = 0; i < audible && i < sliceLen; ++i)
+                    {
+                        // Tail del gate: el ultimo tramo audible se
+                        // apaga con coseno, no corta seco.
+                        float env = 1.0f;
+                        if (i < fadeLen)
+                            env *= 0.5f - 0.5f * std::cos ((float) kPi
+                                       * (float) i / (float) fadeLen);
+                        if (i + fadeLen >= audible)
+                            env *= 0.5f - 0.5f * std::cos ((float) kPi
+                                * (float) (audible - 1 - i)
+                                / (float) fadeLen);
+                        const double readPos = slice.reversed
+                            ? srcBase + slice.durationSec * sr
+                                  - (double) i * ratio
+                            : srcBase + (double) i * ratio;
+                        for (int c = 0; c < 2; ++c)
+                        {
+                            float v = cubic (
+                                src.ch[(std::size_t) c], readPos);
+                            v = antiAlias[c].process (v);
+                            v = lp[c].process (hp[c].process (v));
+                            v *= env * slice.gain * panGain[c];
+                            wet[(std::size_t) c][sliceStart + i] = v;
+                        }
+                    }
+                    audibleSamples += std::min (audible, sliceLen);
+                }
+                for (std::size_t i = 0; i < segLen; ++i)
+                    for (int c = 0; c < 2; ++c)
+                    {
+                        const float v = wet[(std::size_t) c][i];
+                        wetSum += (double) v * v;
+                        const float dry = seg[(std::size_t) c][i];
+                        drySum += (double) dry * dry;
+                    }
+                // Nivel parejo: compensacion RMS acotada sobre lo
+                // audible (los huecos de gate siguen siendo huecos),
+                // con el makeup historico incluido en el rango.
+                if (wetSum > 1e-9 && drySum > 1e-9
+                    && audibleSamples > 0)
+                {
+                    const double audibleRatio = std::max (0.15,
+                        std::min (1.0, (double) audibleSamples
+                                           / (double) segLen));
+                    const float gain = std::max (0.80f, std::min (2.10f,
+                        (float) (1.15 * std::sqrt (drySum
+                                           * std::sqrt (audibleRatio)
+                                           / wetSum))));
+                    for (auto& c : wet)
+                        for (auto& v : c)
+                            v *= gain;
                 }
                 replace (wet);
                 break;
@@ -2188,6 +2681,87 @@ namespace detail
                     addWet (makeLayer (0.5, true), 0.46f * mix);
                     addWet (makeLayer (2.0, false), 0.27f * mix);
                 }
+                break;
+            }
+
+            case Effect::Scratch:
+            {
+                // SCRATCH V14: varispeed real sobre la zona. El ancla
+                // avanza con la frase y la lectura oscila alrededor
+                // (scratchPointAt): el tono sigue a la velocidad
+                // como vinilo bajo la mano. Interpolacion cubica,
+                // forma coseno (derivada continua en los giros) y
+                // gate suavizado segun CORTE: cero clicks. Misma
+                // posicion en ambos canales: mono-seguro.
+                const double cycleSec = scratchDivisionBeats (
+                    scratchDivisionIndex (region.params[0])) * beat;
+                const float vinilo = clamp01 (region.params[6]);
+                std::array<std::vector<float>, 2> wet;
+                for (auto& c : wet)
+                    c.assign (segLen, 0.0f);
+                // Crackle deterministico sin samples: impulsos
+                // pseudo-aleatorios con decaimiento + hiss filtrado,
+                // identico en ambos canales (mono-seguro).
+                std::uint32_t rng = 0x9e3779b9u;
+                float crackleEnv = 0.0f;
+                float crackleSign = 1.0f;
+                OnePole hissFilter;
+                hissFilter.setFreq (sr, 5200.0);
+                // Anti-alias del varispeed: al acelerar, el tono
+                // sube y los armonicos se pliegan; el filtro baja
+                // con la velocidad, como la aguja en el surco.
+                OnePole antiAlias[2];
+                double wetSum = 0.0, drySum = 0.0;
+                for (std::size_t i = 0; i < segLen; ++i)
+                {
+                    const double localSec = (double) i / sr;
+                    const auto point = scratchPointAt (
+                        localSec, cycleSec, region.params);
+                    const double readPos = (double) s + (double) i
+                                           + point.offsetSec * sr;
+                    rng = rng * 1664525u + 1013904223u;
+                    const float noise = (float) ((rng >> 9) & 0x7fffff)
+                                            / 4194304.0f - 1.0f;
+                    if (noise > 0.9992f)
+                    {
+                        crackleEnv = 0.5f + 0.5f * std::abs (noise);
+                        crackleSign = noise > 0.0f ? 1.0f : -1.0f;
+                    }
+                    crackleEnv *= 0.82f;
+                    const float vinyl = vinilo * vinilo
+                        * (crackleEnv * crackleSign * 0.10f
+                           + hissFilter.process (noise) * 0.012f);
+                    if ((i & 15) == 0)
+                    {
+                        const double freq = std::min (18000.0,
+                            14000.0 / std::max (1.0,
+                                                std::abs (point.velocity)));
+                        antiAlias[0].setFreq (sr, freq);
+                        antiAlias[1].setFreq (sr, freq);
+                    }
+                    for (int c = 0; c < 2; ++c)
+                    {
+                        const float v = antiAlias[c].process (cubic (
+                            src.ch[(std::size_t) c], readPos))
+                            * point.gate + vinyl;
+                        wet[(std::size_t) c][i] = v;
+                        wetSum += (double) v * v;
+                        const float dry = seg[(std::size_t) c][i];
+                        drySum += (double) dry * dry;
+                    }
+                }
+                // Compensacion de nivel: el gesto no salta de
+                // volumen contra la frase seca (tope para que los
+                // cortes del chirp/transformer sigan siendo cortes).
+                if (wetSum > 1e-9 && drySum > 1e-9)
+                {
+                    const float gain = std::max (0.75f, std::min (1.30f,
+                        (float) std::sqrt (drySum / wetSum)));
+                    for (auto& c : wet)
+                        for (auto& v : c)
+                            v *= gain;
+                }
+                replace (wet);
                 break;
             }
             default:

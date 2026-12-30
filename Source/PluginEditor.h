@@ -8,7 +8,7 @@
 #include <atomic>
 #include <thread>
 
-// Editor V13: calibracion + flujo (tooltips, atajos) + piezas
+// Editor V15: STUTTER desarrollado + SCRATCH pintable + calibracion/flujo V13 + piezas
 // de El Pampa (perilla estriada, guarda escalonada, plateria
 // fina, mini VU) sobre la V12, piel "Gauchesco Minimalista"
 // (GauchoLookAndFeel.h: tokens exactos, quebracho, ambar, hueso).
@@ -42,6 +42,7 @@ private:
         trazo::Effect effect = trazo::Effect::Swell;
         juce::Colour colour;
         bool selected = false;
+        int zoneCount = 0; // zonas pintadas de este efecto (V15)
         std::function<void (trazo::Effect)> onSelect;
         void paint (juce::Graphics&) override;
         void mouseDown (const juce::MouseEvent&) override;
@@ -209,6 +210,7 @@ private:
     void updatePreviewButtons();
     void updateEchoControls (const trazo::EffectSettings& settings);
     void updateDragButtons();
+    void updatePillZoneCounts();
     void setHelp (const juce::String& text);
     static juce::Colour colourForEffect (trazo::Effect);
 
@@ -259,6 +261,16 @@ private:
     // Panel SWELL V8: largo en compases + curva.
     std::array<juce::TextButton, trazo::kSwellLengthCount> swellLengthButtons;
     std::array<juce::TextButton, 3> curveButtons;
+    // Panel SCRATCH V14: division del ciclo + patron del gesto.
+    std::array<juce::TextButton, trazo::kScratchDivisionCount>
+        scratchDivisionButtons;
+    std::array<juce::TextButton, trazo::kScratchPatternCount>
+        scratchPatternButtons;
+    // Panel STUTTER V15: division del slice + modo del gesto.
+    std::array<juce::TextButton, trazo::kStutterDivisionCount>
+        stutterDivisionButtons;
+    std::array<juce::TextButton, trazo::kStutterModeCount>
+        stutterModeButtons;
 
     trazo::Effect currentEffect = trazo::Effect::Swell;
     std::vector<trazo::Region> regions;

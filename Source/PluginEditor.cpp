@@ -1,6 +1,6 @@
 #include "PluginEditor.h"
 
-// FACON V13 (GAUCHO PLUGINS) - HECHO EN ARGENTINA.
+// FACON V15 (GAUCHO PLUGINS) - HECHO EN ARGENTINA.
 // Piel "Gauchesco Minimalista": paleta y proporciones exactas del
 // CSS de Alejo, traducidas a tokens en GauchoLookAndFeel.h.
 // Quebracho en los laterales, ambar calido, perillas hueso,
@@ -278,6 +278,23 @@ namespace
                 g.strokePath (p, stroke);
                 break;
             }
+            case trazo::Effect::Scratch:
+            {
+                // Disco con flechas vaiven: la bandeja va y viene.
+                const auto disc = juce::Rectangle<float> (h, h)
+                                      .withCentre ({ x + w * 0.34f, midY });
+                g.drawEllipse (disc.reduced (1.2f), 2.3f);
+                g.fillEllipse (disc.getCentreX() - 2.2f,
+                               disc.getCentreY() - 2.2f, 4.4f, 4.4f);
+                line ({ x + w * 0.62f, y + h * 0.30f },
+                      { x + w * 0.94f, y + h * 0.30f });
+                arrowHead ({ x + w * 0.97f, y + h * 0.30f }, 1.0f, 0.0f);
+                g.setColour (colour.withAlpha (0.65f));
+                line ({ x + w * 0.94f, y + h * 0.70f },
+                      { x + w * 0.62f, y + h * 0.70f });
+                arrowHead ({ x + w * 0.59f, y + h * 0.70f }, -1.0f, 0.0f);
+                break;
+            }
             default:
                 break;
         }
@@ -314,11 +331,22 @@ namespace
             static const int map[3] = { 3, 1, 2 };
             return map[std::max (0, std::min (2, knobIndex - 1))];
         }
+        if (trazo::isScratchEffect (effect)
+            || trazo::isStutterEffect (effect))
+        {
+            // SCRATCH: MIX, Recorrido, Empuje, Tiron, Corte, Vinilo.
+            // STUTTER: MIX, Gate, Build, Pitch, Filtro, Pan.
+            // (tiempo y patron/modo van en pildoras).
+            static const int map[5] = { 2, 3, 4, 5, 6 };
+            return map[std::max (0, std::min (4, knobIndex - 1))];
+        }
         return knobIndex - 1;
     }
     int knobCountFor (trazo::Effect effect)
     {
-        return trazo::isEchoEffect (effect) ? 6 : 4;
+        return trazo::isEchoEffect (effect)
+                   || trazo::isScratchEffect (effect)
+                   || trazo::isStutterEffect (effect) ? 6 : 4;
     }
 
     // Ayuda de una linea para el knob que se esta tocando.
@@ -348,6 +376,36 @@ namespace
         if (trazo::isSwellEffect (effect) && param == 1)
             return "BRILLO: cuanto abre el filtro al crecer; mas "
                    "brillo, mas cristal antes del ataque.";
+        if (trazo::isScratchEffect (effect) && param == 2)
+            return "RECORRIDO: cuanto audio barre la mano en cada "
+                   "vaiven; mas recorrido, mas exagerado el gesto.";
+        if (trazo::isScratchEffect (effect) && param == 3)
+            return "EMPUJE: velocidad y fuerza del golpe hacia "
+                   "adelante; mas empuje, golpe mas corto y filoso.";
+        if (trazo::isScratchEffect (effect) && param == 4)
+            return "TIRON: velocidad y fuerza de la vuelta hacia "
+                   "atras; asimetria contra el empuje = caracter.";
+        if (trazo::isScratchEffect (effect) && param == 5)
+            return "CORTE: filo del crossfader en chirp y "
+                   "transformer; a la derecha corta seco.";
+        if (trazo::isScratchEffect (effect) && param == 6)
+            return "VINILO: crackle y ruido de pua sutil, sin "
+                   "samples; de fabrica apenas se insinua.";
+        if (trazo::isStutterEffect (effect) && param == 2)
+            return "GATE: cuanto del slice suena antes de apagarse; "
+                   "corto = tartamudeo seco, largo = repeticion plena.";
+        if (trazo::isStutterEffect (effect) && param == 3)
+            return "BUILD: crece el nivel hacia el final y en modo "
+                   "BUILD acelera los slices hasta el buzz.";
+        if (trazo::isStutterEffect (effect) && param == 4)
+            return "PITCH: rampa de tono en semitonos a lo largo de "
+                   "la zona; al centro no desafina.";
+        if (trazo::isStutterEffect (effect) && param == 5)
+            return "FILTRO: izquierda oscurece, derecha adelgaza "
+                   "las repeticiones; al centro no toca nada.";
+        if (trazo::isStutterEffect (effect) && param == 6)
+            return "PAN: cada slice rebota izquierda-derecha, "
+                   "mono-seguro; a la derecha, rebote pleno.";
         if (trazo::isSwellEffect (effect) && param == 2)
             return "GAP: silencio entre el pico del swell y la "
                    "palabra; protege la consonante.";
@@ -403,8 +461,26 @@ void TrazoEditor::EffectPill::paint (juce::Graphics& g)
     g.setColour (selected ? gaucho::knobIndicator : textMain);
     g.setFont (font (10.0f, true, 0.08f));
     g.drawText (trazo::effectName (effect),
-                bounds.withTrimmedLeft (44.0f).toNearestInt(),
+                bounds.withTrimmedLeft (44.0f)
+                    .withTrimmedRight (zoneCount > 0 ? 30.0f : 0.0f)
+                    .toNearestInt(),
                 juce::Justification::centredLeft, false);
+    // V15: cuantas zonas tiene pintadas este efecto, badge
+    // discreto a la derecha (solo si hay alguna).
+    if (zoneCount > 0)
+    {
+        auto badge = juce::Rectangle<float> (22.0f, 16.0f)
+            .withCentre ({ bounds.getRight() - 17.0f,
+                           bounds.getCentreY() });
+        g.setColour (selected ? gaucho::knobIndicator.withAlpha (0.85f)
+                              : colour.withAlpha (0.85f));
+        g.fillRoundedRectangle (badge, 8.0f);
+        g.setColour (selected ? colour.darker (0.25f)
+                              : gaucho::knobIndicator);
+        g.setFont (font (9.0f, true, 0.04f));
+        g.drawText (juce::String (zoneCount), badge.toNearestInt(),
+                    juce::Justification::centred, false);
+    }
     setMouseCursor (juce::MouseCursor::PointingHandCursor);
 }
 
@@ -1197,6 +1273,81 @@ void TrazoEditor::WaveformView::rebuildCache()
                         chip.withTrimmedLeft (17.0f).toNearestInt(),
                         juce::Justification::centredLeft, false);
         }
+        // SCRATCH V14: zigzag del recorrido adelante-atras sobre
+        // la zona, con la misma cuenta que el audio
+        // (scratchPointAt): se ve el gesto antes de escucharlo.
+        if (r.effect == trazo::Effect::Scratch && rect.getWidth() > 26.0f)
+        {
+            const double beatSec = bpm > 0.0 ? 60.0 / bpm : 0.5;
+            const double cycleSec = trazo::scratchDivisionBeats (
+                trazo::scratchDivisionIndex (r.params[0])) * beatSec;
+            const double zoneSec = std::max (0.01, r.end - r.start);
+            const int points = std::max (24, std::min (220,
+                (int) (rect.getWidth() / 3.0f)));
+            juce::Path zig;
+            for (int k = 0; k <= points; ++k)
+            {
+                const double frac = (double) k / (double) points;
+                const auto point = trazo::scratchPointAt (
+                    frac * zoneSec, cycleSec, r.params);
+                const float px = rect.getX() + rect.getWidth() * (float) frac;
+                const float py = midY - juce::jlimit (-1.0f, 1.0f,
+                    (float) (point.offsetSec
+                             / std::max (0.01, cycleSec)))
+                    * halfH * 0.55f;
+                if (k == 0) zig.startNewSubPath (px, py);
+                else        zig.lineTo (px, py);
+            }
+            g.setColour (colour.withAlpha (isSelected ? 0.95f : 0.65f));
+            g.strokePath (zig, juce::PathStrokeType (
+                isSelected ? 1.8f : 1.3f,
+                juce::PathStrokeType::curved,
+                juce::PathStrokeType::rounded));
+        }
+        // STUTTER V15: lineas de corte de slice bien legibles
+        // dentro de la zona (prioridad visual de la referencia):
+        // tick vertical por slice, altura y brillo segun el nivel
+        // del build; en BUILD se juntan hacia el final mostrando
+        // la aceleracion. Misma schedule que el audio.
+        if (r.effect == trazo::Effect::Stutter && rect.getWidth() > 18.0f)
+        {
+            const auto schedule = trazo::stutterSchedule (
+                std::max (0.01, r.end - r.start), bpm, r.params,
+                trazo::stutterSeedForZone (r.start, r.end));
+            const int stride = std::max (1,
+                (int) schedule.size() / 220);
+            for (std::size_t k = 0; k < schedule.size();
+                 k += (std::size_t) stride)
+            {
+                const auto& slice = schedule[k];
+                const float tx = secondsToX (r.start + slice.startSec);
+                if (tx < rect.getX() || tx > rect.getRight())
+                    continue;
+                const float level = juce::jlimit (0.0f, 1.0f,
+                    slice.gain);
+                const float tickH = rect.getHeight()
+                    * (0.30f + 0.62f * level);
+                g.setColour (colour.withAlpha (
+                    (isSelected ? 0.95f : 0.70f)
+                    * (0.35f + 0.65f * level)));
+                g.fillRect (tx - (isSelected ? 1.0f : 0.75f),
+                            midY - tickH * 0.5f,
+                            isSelected ? 2.0f : 1.5f, tickH);
+                // Marca del ancho audible (gate) sobre el eje.
+                const float gateW = (float) (slice.durationSec
+                    * trazo::stutterGateWidth (r.params[2])
+                    / std::max (0.01, r.end - r.start))
+                    * rect.getWidth();
+                if (gateW > 3.0f && slice.gain > 0.001f)
+                {
+                    g.setColour (colour.withAlpha (
+                        isSelected ? 0.55f : 0.35f));
+                    g.fillRect (tx, midY - 1.0f,
+                                std::min (gateW,
+                                    rect.getRight() - tx), 2.0f);
+                }
+            }
+        }
     }
 
     // Guarda y silueta sobre las bandas pero bajo la onda: se
@@ -1440,6 +1591,79 @@ void TrazoEditor::WaveformView::paint (juce::Graphics& g)
                 g.setColour (gaucho::accentAmberHot.withAlpha (
                     0.45f + 0.55f * env));
                 g.fillEllipse (dot.x - 2.5f, dot.y - 2.5f, 5.0f, 5.0f);
+            }
+        }
+    }
+    // SCRATCH V14: punto vaiven que sigue la posicion real de
+    // lectura mientras suena (preview o DAW), con el brillo del
+    // gate del crossfader.
+    for (const double head : { playheadSeconds, previewSeconds })
+    {
+        if (head < 0.0)
+            continue;
+        for (const auto& r : regions)
+        {
+            if (r.effect != trazo::Effect::Scratch
+                || head < r.start || head > r.end)
+                continue;
+            const double beatSec = bpm > 0.0 ? 60.0 / bpm : 0.5;
+            const double cycleSec = trazo::scratchDivisionBeats (
+                trazo::scratchDivisionIndex (r.params[0])) * beatSec;
+            const auto point = trazo::scratchPointAt (
+                head - r.start, cycleSec, r.params);
+            const float px = secondsToX (head + point.offsetSec);
+            const float py = area.getCentreY()
+                - juce::jlimit (-1.0f, 1.0f,
+                      (float) (point.offsetSec
+                               / std::max (0.01, cycleSec)))
+                  * area.getHeight() * 0.44f * 0.55f;
+            const auto colour = colourFor
+                ? colourFor (trazo::Effect::Scratch) : accent;
+            g.setColour (colour.withAlpha (0.12f + 0.30f * point.gate));
+            g.fillEllipse (px - 9.0f, py - 9.0f, 18.0f, 18.0f);
+            g.setColour (colour.withAlpha (0.35f + 0.65f * point.gate));
+            g.fillEllipse (px - 3.0f, py - 3.0f, 6.0f, 6.0f);
+        }
+    }
+    // STUTTER V15: punto que salta de slice en slice siguiendo
+    // la fuente que suena, con el pan del slice en la altura.
+    for (const double head : { playheadSeconds, previewSeconds })
+    {
+        if (head < 0.0)
+            continue;
+        for (const auto& r : regions)
+        {
+            if (r.effect != trazo::Effect::Stutter
+                || head < r.start || head > r.end)
+                continue;
+            const auto schedule = trazo::stutterSchedule (
+                std::max (0.01, r.end - r.start), bpm, r.params,
+                trazo::stutterSeedForZone (r.start, r.end));
+            const double local = head - r.start;
+            for (const auto& slice : schedule)
+            {
+                if (local < slice.startSec
+                    || local >= slice.startSec + slice.durationSec)
+                    continue;
+                if (slice.gain <= 0.001f)
+                    break; // hueco de gate: no suena nada
+                const double within = slice.durationSec > 0.0
+                    ? (local - slice.startSec) / slice.durationSec
+                    : 0.0;
+                const double sourceAt = slice.reversed
+                    ? slice.sourceSec
+                          + slice.durationSec * (1.0 - within)
+                    : slice.sourceSec + slice.durationSec * within;
+                const float px = secondsToX (r.start + sourceAt);
+                const float py = area.getCentreY()
+                    + slice.pan * area.getHeight() * 0.20f;
+                const auto colour = colourFor
+                    ? colourFor (trazo::Effect::Stutter) : accent;
+                g.setColour (colour.withAlpha (0.30f));
+                g.fillEllipse (px - 9.0f, py - 9.0f, 18.0f, 18.0f);
+                g.setColour (colour);
+                g.fillEllipse (px - 3.0f, py - 3.0f, 6.0f, 6.0f);
+                break;
             }
         }
     }
@@ -1772,6 +1996,7 @@ TrazoEditor::TrazoEditor (TrazoProcessor& p)
             regions = std::move (erased);
             selectedRegion = -1;
             waveform.setRegions (regions, selectedRegion);
+            updatePillZoneCounts();
         }
     };
     waveform.onEraseEnd = [this]
@@ -1952,6 +2177,83 @@ TrazoEditor::TrazoEditor (TrazoProcessor& p)
                     + (i == 2 ? ": aguanta bajo y explota al final."
                        : i == 1 ? ": crece parejo de principio a fin."
                                 : ": crecimiento clasico, sin bombeo."));
+        };
+        addAndMakeVisible (button);
+    }
+
+    // Pildoras SCRATCH V14: division del ciclo y patron.
+    for (int i = 0; i < trazo::kScratchDivisionCount; ++i)
+    {
+        auto& button = scratchDivisionButtons[(std::size_t) i];
+        button.setButtonText (trazo::scratchDivisionName (i));
+        button.setClickingTogglesState (true);
+        button.setColour (juce::TextButton::buttonOnColourId, gold);
+        button.onClick = [this, i]
+        {
+            const double bpm = processor.getCaptureBpm() > 0.0
+                ? processor.getCaptureBpm() : processor.getDetectedBpm();
+            const double ms = bpm > 0.0
+                ? trazo::scratchDivisionBeats (i) * 60000.0 / bpm : 0.0;
+            applyEchoParam (0, trazo::scratchDivisionParam (i),
+                "TIEMPO " + juce::String (trazo::scratchDivisionName (i))
+                    + " = " + juce::String (juce::roundToInt (ms))
+                    + " ms por vaiven completo, al tempo.");
+        };
+        addAndMakeVisible (button);
+    }
+    for (int i = 0; i < trazo::kScratchPatternCount; ++i)
+    {
+        auto& button = scratchPatternButtons[(std::size_t) i];
+        button.setButtonText (trazo::scratchPatternName (i));
+        button.setClickingTogglesState (true);
+        button.setColour (juce::TextButton::buttonOnColourId, gold);
+        button.onClick = [this, i]
+        {
+            applyEchoParam (1, trazo::scratchPatternParam (i),
+                juce::String ("PATRON ") + trazo::scratchPatternName (i)
+                    + (i == 0 ? ": ida y vuelta suave, el clasico."
+                       : i == 1 ? ": empuja sonando y corta al volver."
+                       : i == 2 ? ": cortes de crossfader ritmicos."
+                                : ": vaiven rapido y corto, nervioso."));
+        };
+        addAndMakeVisible (button);
+    }
+
+    // Pildoras STUTTER V15: division del slice y modo.
+    for (int i = 0; i < trazo::kStutterDivisionCount; ++i)
+    {
+        auto& button = stutterDivisionButtons[(std::size_t) i];
+        button.setButtonText (trazo::stutterDivisionName (i));
+        button.setClickingTogglesState (true);
+        button.setColour (juce::TextButton::buttonOnColourId, gold);
+        button.onClick = [this, i]
+        {
+            const double bpm = processor.getCaptureBpm() > 0.0
+                ? processor.getCaptureBpm() : processor.getDetectedBpm();
+            const double ms = bpm > 0.0
+                ? trazo::stutterDivisionBeats (i) * 60000.0 / bpm : 0.0;
+            applyEchoParam (0, trazo::stutterDivisionParam (i),
+                "TIEMPO " + juce::String (trazo::stutterDivisionName (i))
+                    + " = " + juce::String (juce::roundToInt (ms))
+                    + " ms por slice, al tempo del proyecto.");
+        };
+        addAndMakeVisible (button);
+    }
+    for (int i = 0; i < trazo::kStutterModeCount; ++i)
+    {
+        auto& button = stutterModeButtons[(std::size_t) i];
+        button.setButtonText (trazo::stutterModeName (i));
+        button.setClickingTogglesState (true);
+        button.setColour (juce::TextButton::buttonOnColourId, gold);
+        button.onClick = [this, i]
+        {
+            applyEchoParam (1, trazo::stutterModeParam (i),
+                juce::String ("MODO ") + trazo::stutterModeName (i)
+                    + (i == 0 ? ": repite el primer slice, el clasico."
+                       : i == 1 ? ": acelera los slices hasta el buzz, con hueco antes del drop."
+                       : i == 2 ? ": los slices van y vuelven, reversa al volver."
+                       : i == 3 ? ": slices al azar con semilla fija: mismo gesto siempre."
+                                : ": corta la frase en ritmo, sin repetir."));
         };
         addAndMakeVisible (button);
     }
@@ -2179,7 +2481,7 @@ TrazoEditor::TrazoEditor (TrazoProcessor& p)
     // click en perilla = reset.
     {
         const char* keys[trazo::kNumEffects] = {
-            "1", "2", "3", "4", "5", "6", "7", "8", "9", "0", "-" };
+            "1", "2", "3", "4", "5", "6", "7", "8", "9", "0", "-", "=" };
         for (std::size_t i = 0; i < effectPills.size(); ++i)
             effectPills[i].setTooltip (
                 juce::String (trazo::effectHelp (effectPills[i].effect))
@@ -2240,6 +2542,29 @@ TrazoEditor::TrazoEditor (TrazoProcessor& p)
         swellLengthButtons[(std::size_t) i].setTooltip (
             "LARGO " + juce::String (trazo::swellLengthName (i))
             + " compas: cuanto crece antes de la palabra.");
+    for (int i = 0; i < trazo::kScratchDivisionCount; ++i)
+        scratchDivisionButtons[(std::size_t) i].setTooltip (
+            "TIEMPO " + juce::String (trazo::scratchDivisionName (i))
+            + ": duracion del vaiven completo, al tempo del proyecto.");
+    for (int i = 0; i < trazo::kScratchPatternCount; ++i)
+        scratchPatternButtons[(std::size_t) i].setTooltip (
+            juce::String ("PATRON ") + trazo::scratchPatternName (i)
+            + (i == 0 ? ": ida y vuelta suave, el clasico."
+               : i == 1 ? ": empuja sonando y corta al volver."
+               : i == 2 ? ": cortes de crossfader ritmicos."
+                        : ": vaiven rapido y corto, nervioso."));
+    for (int i = 0; i < trazo::kStutterDivisionCount; ++i)
+        stutterDivisionButtons[(std::size_t) i].setTooltip (
+            "TIEMPO " + juce::String (trazo::stutterDivisionName (i))
+            + ": largo de cada slice, al tempo del proyecto.");
+    for (int i = 0; i < trazo::kStutterModeCount; ++i)
+        stutterModeButtons[(std::size_t) i].setTooltip (
+            juce::String ("MODO ") + trazo::stutterModeName (i)
+            + (i == 0 ? ": repite el primer slice."
+               : i == 1 ? ": acelera hasta el buzz con hueco final."
+               : i == 2 ? ": ida y vuelta con reversa."
+               : i == 3 ? ": azar determinista por zona."
+                        : ": cortes ritmicos sobre la frase."));
     for (int i = 0; i < 3; ++i)
         curveButtons[(std::size_t) i].setTooltip (
             juce::String ("CURVA ") + trazo::swellCurveName (i)
@@ -2251,6 +2576,7 @@ TrazoEditor::TrazoEditor (TrazoProcessor& p)
     setMonitorMode (processor.getMonitorMode());
     selectEffect (trazo::Effect::Swell);
     waveform.setRegions (regions, selectedRegion);
+    updatePillZoneCounts();
     lastRegionsVersion = processor.getRegionsVersion();
     rebuildPeaksFromCapture();
     updateStatus();
@@ -2441,6 +2767,14 @@ void TrazoEditor::selectEffect (trazo::Effect effect)
         b.setColour (juce::TextButton::buttonOnColourId, fxColour);
     for (auto& b : curveButtons)
         b.setColour (juce::TextButton::buttonOnColourId, fxColour);
+    for (auto& b : scratchDivisionButtons)
+        b.setColour (juce::TextButton::buttonOnColourId, fxColour);
+    for (auto& b : scratchPatternButtons)
+        b.setColour (juce::TextButton::buttonOnColourId, fxColour);
+    for (auto& b : stutterDivisionButtons)
+        b.setColour (juce::TextButton::buttonOnColourId, fxColour);
+    for (auto& b : stutterModeButtons)
+        b.setColour (juce::TextButton::buttonOnColourId, fxColour);
     setHelp (trazo::effectHelp (effect));
     loadKnobsForCurrentEffect();
     resized(); // el panel crece solo para DELAY/THROW, onda intacta
@@ -2510,7 +2844,9 @@ void TrazoEditor::applyEchoParam (int paramIndex, float value,
                                   const juce::String& help,
                                   bool pushUndoFirst)
 {
-    if (! isEchoSelected() && ! trazo::isSwellEffect (currentEffect))
+    if (! isEchoSelected() && ! trazo::isSwellEffect (currentEffect)
+        && ! trazo::isScratchEffect (currentEffect)
+        && ! trazo::isStutterEffect (currentEffect))
         return;
     const bool hasZone = selectedRegion >= 0
         && selectedRegion < (int) regions.size()
@@ -2573,6 +2909,36 @@ void TrazoEditor::updateEchoControls (const trazo::EffectSettings& settings)
         curveButtons[(std::size_t) i].setVisible (swell);
         curveButtons[(std::size_t) i].setToggleState (
             swell && i == curve, juce::dontSendNotification);
+    }
+    const bool scratch = trazo::isScratchEffect (currentEffect);
+    const int scratchDivision = trazo::scratchDivisionIndex (settings.params[0]);
+    const int scratchPattern = trazo::scratchPatternIndex (settings.params[1]);
+    for (int i = 0; i < trazo::kScratchDivisionCount; ++i)
+    {
+        scratchDivisionButtons[(std::size_t) i].setVisible (scratch);
+        scratchDivisionButtons[(std::size_t) i].setToggleState (
+            scratch && i == scratchDivision, juce::dontSendNotification);
+    }
+    for (int i = 0; i < trazo::kScratchPatternCount; ++i)
+    {
+        scratchPatternButtons[(std::size_t) i].setVisible (scratch);
+        scratchPatternButtons[(std::size_t) i].setToggleState (
+            scratch && i == scratchPattern, juce::dontSendNotification);
+    }
+    const bool stutter = trazo::isStutterEffect (currentEffect);
+    const int stutterDivision = trazo::stutterDivisionIndex (settings.params[0]);
+    const int stutterMode = trazo::stutterModeIndex (settings.params[1]);
+    for (int i = 0; i < trazo::kStutterDivisionCount; ++i)
+    {
+        stutterDivisionButtons[(std::size_t) i].setVisible (stutter);
+        stutterDivisionButtons[(std::size_t) i].setToggleState (
+            stutter && i == stutterDivision, juce::dontSendNotification);
+    }
+    for (int i = 0; i < trazo::kStutterModeCount; ++i)
+    {
+        stutterModeButtons[(std::size_t) i].setVisible (stutter);
+        stutterModeButtons[(std::size_t) i].setToggleState (
+            stutter && i == stutterMode, juce::dontSendNotification);
     }
     for (int i = 0; i < 4; ++i)
     {
@@ -2657,6 +3023,42 @@ void TrazoEditor::updateKnobLabels()
                     division, processor.getTimeSignatureNumerator())
                 * 60000.0 / bpm)) + " ms";
     }
+    else if (trazo::isScratchEffect (currentEffect))
+    {
+        trazo::EffectSettings settings =
+            processor.getEffectSettings (currentEffect);
+        if (selectedRegion >= 0 && selectedRegion < (int) regions.size()
+            && regions[(std::size_t) selectedRegion].effect == currentEffect)
+            settings.params = regions[(std::size_t) selectedRegion].params;
+        const int division = trazo::scratchDivisionIndex (settings.params[0]);
+        const double bpm = processor.getCaptureBpm() > 0.0
+            ? processor.getCaptureBpm() : processor.getDetectedBpm();
+        title += "  " + juce::String (trazo::scratchPatternName (
+                     trazo::scratchPatternIndex (settings.params[1])))
+                 + "  " + juce::String (trazo::scratchDivisionName (division));
+        if (bpm > 0.0)
+            title += "  " + juce::String (juce::roundToInt (
+                trazo::scratchDivisionBeats (division) * 60000.0 / bpm))
+                + " ms";
+    }
+    else if (trazo::isStutterEffect (currentEffect))
+    {
+        trazo::EffectSettings settings =
+            processor.getEffectSettings (currentEffect);
+        if (selectedRegion >= 0 && selectedRegion < (int) regions.size()
+            && regions[(std::size_t) selectedRegion].effect == currentEffect)
+            settings.params = regions[(std::size_t) selectedRegion].params;
+        const int division = trazo::stutterDivisionIndex (settings.params[0]);
+        const double bpm = processor.getCaptureBpm() > 0.0
+            ? processor.getCaptureBpm() : processor.getDetectedBpm();
+        title += "  " + juce::String (trazo::stutterModeName (
+                     trazo::stutterModeIndex (settings.params[1])))
+                 + "  " + juce::String (trazo::stutterDivisionName (division));
+        if (bpm > 0.0)
+            title += "  " + juce::String (juce::roundToInt (
+                trazo::stutterDivisionBeats (division) * 60000.0 / bpm))
+                + " ms";
+    }
     else if (trazo::isSwellEffect (currentEffect))
     {
         trazo::EffectSettings settings =
@@ -2678,11 +3080,28 @@ void TrazoEditor::updateKnobLabels()
     effectTitleLabel.setText (title, juce::dontSendNotification);
 }
 
+void TrazoEditor::updatePillZoneCounts()
+{
+    for (auto& pill : effectPills)
+    {
+        int count = 0;
+        for (const auto& r : regions)
+            if (r.effect == pill.effect)
+                ++count;
+        if (pill.zoneCount != count)
+        {
+            pill.zoneCount = count;
+            pill.repaint();
+        }
+    }
+}
+
 void TrazoEditor::syncRegionsToProcessor (bool)
 {
     processor.setRegions (regions);
     lastRegionsVersion = processor.getRegionsVersion();
     waveform.setRegions (regions, selectedRegion);
+    updatePillZoneCounts();
     exportDirty = true;
     dragClip.ready = false;
     dragFx.ready = false;
@@ -2823,7 +3242,9 @@ void TrazoEditor::updateStatus()
     {
         lastTempoText = tempoText;
         repaint (headerBounds);
-        if (isEchoSelected() || trazo::isSwellEffect (currentEffect))
+        if (isEchoSelected() || trazo::isSwellEffect (currentEffect)
+            || trazo::isScratchEffect (currentEffect)
+            || trazo::isStutterEffect (currentEffect))
             updateKnobLabels(); // ms/segundos segun BPM nuevo
     }
 }
@@ -2840,6 +3261,7 @@ void TrazoEditor::timerCallback()
         selectedRegion = -1;
         lastRegionsVersion = processor.getRegionsVersion();
         waveform.setRegions (regions, selectedRegion);
+        updatePillZoneCounts();
         exportDirty = true;
     }
     const int generation = processor.getCaptureGeneration();
@@ -2935,7 +3357,7 @@ bool TrazoEditor::keyPressed (const juce::KeyPress& key)
     }
     if (mods.isAltDown())
         return false; // no robar atajos del DAW con Alt
-    // V13: 1-9/0/- eligen los 11 efectos en orden de grilla
+    // V14: 1-9/0/-/= eligen los 12 efectos en orden de grilla
     // (antes 0 y - eran zoom: el zoom sigue en +/-, rueda y Fit).
     {
         const int code = key.getKeyCode();
@@ -2946,6 +3368,8 @@ bool TrazoEditor::keyPressed (const juce::KeyPress& key)
             effectIndex = 9;
         else if (code == '-')
             effectIndex = 10;
+        else if (code == '=')
+            effectIndex = 11; // SCRATCH (zoom sigue en + y rueda)
         if (effectIndex >= 0)
         {
             selectEffect (trazo::effectFromIndex (effectIndex));
@@ -2976,7 +3400,7 @@ bool TrazoEditor::keyPressed (const juce::KeyPress& key)
             setMonitorMode (TrazoProcessor::MonitorMode::Original); return true;
         case 'M': case 'm':
             setMonitorMode (TrazoProcessor::MonitorMode::Mix); return true;
-        case '+': case '=': waveform.zoomBy (1.7, -1.0); return true;
+        case '+': waveform.zoomBy (1.7, -1.0); return true;
         case '_': waveform.zoomBy (0.6, -1.0); return true;
         default: break;
     }
@@ -3593,7 +4017,9 @@ void TrazoEditor::resized()
         // DELAY/THROW: parametros crece tomando ancho de los
         // vecinos; la onda no se achica nunca.
         const bool echo = isEchoSelected()
-                          || trazo::isSwellEffect (currentEffect);
+                          || trazo::isSwellEffect (currentEffect)
+                          || trazo::isScratchEffect (currentEffect)
+                          || trazo::isStutterEffect (currentEffect);
         effectsPanel = bottom.removeFromLeft (
             bottom.getWidth() * (echo ? 29 : 38) / 100);
         outputPanel = bottom.removeFromRight (
@@ -3607,19 +4033,18 @@ void TrazoEditor::resized()
         clearRegionsButton.setBounds (
             effectsPanel.reduced (14, 8).removeFromRight (92)
                 .withHeight (24));
-        // 11 pildoras: 2 columnas x 6 filas, la ultima (PHONE)
-        // ocupa el ancho completo. La onda no se achica.
+        // 12 pildoras: 2 columnas x 6 filas exactas (SCRATCH
+        // cierra la grilla). La onda no se achica.
         const int rows = 6;
         const int rowH = fx.getHeight() / rows;
         for (std::size_t i = 0; i < effectPills.size(); ++i)
         {
-            const bool last = i + 1 == effectPills.size();
-            const int col = last ? 0 : (int) i % 2;
+            const int col = (int) i % 2;
             const int row = (int) i / 2;
             auto cell = juce::Rectangle<int> (
                 fx.getX() + col * fx.getWidth() / 2,
                 fx.getY() + row * rowH,
-                last ? fx.getWidth() : fx.getWidth() / 2, rowH);
+                fx.getWidth() / 2, rowH);
             effectPills[i].setBounds (cell.reduced (3, 2));
         }
 
@@ -3641,6 +4066,38 @@ void TrazoEditor::resized()
             for (auto& button : curveButtons)
                 button.setBounds (
                     curveArea.removeFromLeft (cw).reduced (2, 3));
+        }
+        else if (trazo::isScratchEffect (currentEffect))
+        {
+            // Division del ciclo + patron del gesto.
+            auto divisions = pp.removeFromTop (30);
+            const int dw = divisions.getWidth()
+                           / trazo::kScratchDivisionCount;
+            for (auto& button : scratchDivisionButtons)
+                button.setBounds (
+                    divisions.removeFromLeft (dw).reduced (2, 3));
+            auto patterns = pp.removeFromTop (30);
+            const int pw = patterns.getWidth()
+                           / trazo::kScratchPatternCount;
+            for (auto& button : scratchPatternButtons)
+                button.setBounds (
+                    patterns.removeFromLeft (pw).reduced (2, 3));
+        }
+        else if (trazo::isStutterEffect (currentEffect))
+        {
+            // Division del slice + modo del gesto.
+            auto divisions = pp.removeFromTop (30);
+            const int dw = divisions.getWidth()
+                           / trazo::kStutterDivisionCount;
+            for (auto& button : stutterDivisionButtons)
+                button.setBounds (
+                    divisions.removeFromLeft (dw).reduced (2, 3));
+            auto modes = pp.removeFromTop (30);
+            const int mw = modes.getWidth()
+                           / trazo::kStutterModeCount;
+            for (auto& button : stutterModeButtons)
+                button.setBounds (
+                    modes.removeFromLeft (mw).reduced (2, 3));
         }
         else if (echo)
         {

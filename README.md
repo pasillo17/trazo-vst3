@@ -3,16 +3,96 @@
 Pintá efectos de voz sobre la onda, sin automatizar. El toque final
 creativo sobre una voz ya mezclada: SWELL (reverb invertida que
 crece hasta el ataque), throws y delays con ducking, reverb,
-reverse, stutter, tape, doubler, octava y teléfono. **11 efectos**
-(con **DELAY 2**, segunda capa de eco independiente), cada uno
-con su color propio, cada uno con su MIX y parámetros recordados
-(DELAY/THROW y SWELL con panel expandido propio),
+reverse, stutter, tape, doubler, octava, teléfono y **SCRATCH**
+(varispeed pintable: la bandeja mueve la palabra adelante y atrás
+al tempo). **12 efectos** (con **DELAY 2**, segunda capa de eco
+independiente), cada uno con su color propio, cada uno con su MIX
+y parámetros recordados (DELAY/THROW, SWELL, SCRATCH y STUTTER
+con panel expandido propio),
 zoom de precisión con snap y monitor **MIX / DELTA / ORIGINAL**
 para escuchar solo lo que el plugin agrega.
 
 Se lee **FACON** sin acento en todas partes (el acento se veía
 corrupto en Ableton), marca **GAUCHO PLUGINS**, y en el header y al
 pie dice **HECHO EN ARGENTINA**.
+
+## Qué cambió en la V15
+
+**STUTTER desarrollado** (panel expandido como DELAY/SCRATCH, sin
+achicar la onda), con la investigación aplicada: clásico 1/16 con
+fades de 2–5 ms y build de nivel, roll que acelera por etapas
+musicales hasta el buzz 1/64 con pitch y filtro subiendo y hueco
+antes del drop, gate width/tail, palíndromo y azar determinista
+(Stutter Edit / Soundy / Beat Repeat como mecanismo, identidad
+FACON).
+
+- **Modos**: **CLASICO** (repite el primer slice), **BUILD**
+  (acelera 1/8→1/16→1/32→1/64, nivel −6 dB→full, hueco final),
+  **PALINDROMO** (ventana de slices ida y vuelta, reversa al
+  volver), **AZAR** (slices pseudoaleatorios con semilla fija por
+  zona: mismo gesto siempre, 25% reversas, nunca repite el
+  anterior) y **GATE** (corta la frase en ritmo con huecos, sin
+  repetir slice).
+- **Tiempo**: 1/4, 1/8, 1/8., **1/16 (default)**, 1/16., 1/32 y
+  1/64, con los ms según BPM en el título.
+- **Gate** (0,65): ancho audible del slice con tail en coseno.
+  **Build** (0,40): subida de nivel y, en modo BUILD, aceleración.
+  **Pitch** (0 st): rampa −12..+12 semitonos a lo largo de la zona,
+  varispeed con anti-alias. **Filtro** (centro neutro): izquierda
+  oscurece, derecha adelgaza; el build suma barrido. **Pan**
+  (0,25): rebote ping-pong entre slices, mono-seguro. **MIX** 0,85.
+  Snapshot por zona, recordado por efecto; compensación de nivel
+  RMS acotada: pintar STUTTER no salta de volumen (−1,0 dB medido
+  de fábrica contra la frase seca).
+- **Visual**: la zona muestra las **líneas de corte de slice bien
+  legibles** adentro (tick por slice, altura/brillo según el build;
+  en BUILD se juntan hacia el final) y la marca del ancho audible;
+  en preview/playhead un punto salta de slice en slice siguiendo la
+  fuente que suena. Además cada píldora de efecto muestra un badge
+  con **cuántas zonas tiene pintadas**.
+- **Presets**: **Stutter de coro** (clásico 1/16), **Roll al drop**
+  (build 1/8, pitch +4 st) y **Tartamudo criollo** (palíndromo).
+  Total 21 presets.
+- **Compatibilidad**: zonas y ajustes STUTTER de la V14 y
+  anteriores migran solos (mismo tiempo, mismo ancho audible,
+  mismo build, clásico sin pitch/pan: suena parecido). Estado
+  versión 15, códigos `Trzo`/`Trz1` y tag `TRAZO` intactos.
+
+## Qué cambió en la V14
+
+**SCRATCH pintable** (efecto 12, lima apagado, atajo **=**):
+pintás una palabra y la posición de lectura oscila adelante y
+atrás sobre ella al tempo del proyecto, como vinilo bajo la mano:
+el tono sigue a la velocidad (varispeed real, interpolación
+cúbica, anti-alias que baja con la velocidad y crossfade de
+bordes). Mecanismo de la referencia, identidad propia: nada de
+bandeja dibujada ni colores ajenos; la zona muestra el **zigzag
+del recorrido** sobre la onda y en preview/playhead un punto va y
+viene siguiendo la posición real de lectura.
+
+- **Patrones**: **BABY** (ida y vuelta suave), **CHIRP** (empuja
+  sonando y corta al volver), **TRANSFORMER** (cortes de
+  crossfader rítmicos, 4 por ciclo) y **SCRIBBLE** (vaivén rápido
+  y corto, 3 por ciclo).
+- **Tiempo**: 1/32, 1/16, 1/16., 1/8 (default), 3/16, 1/4, 1/4. y
+  1/2 por vaivén completo, con los ms según BPM en el título.
+- **Recorrido** (default 0,45): cuánto audio barre la mano.
+  **Empuje** vs **Tirón** (0,50/0,50): velocidad y fuerza de cada
+  sentido; la asimetría es el carácter (empuje fuerte = golpe
+  corto y filoso, tirón fuerte = vuelta dramática). **Corte**
+  (0,55): filo del crossfader en chirp/transformer. **Vinilo**
+  (0,12): crackle y ruido de púa sutil generado sin samples.
+  **MIX** default 0,85. Snapshot por zona, recordado por efecto;
+  goma, undo, preview, DELTA y Arrastrar FX lo cubren como al
+  resto. Compensación de nivel RMS por zona y misma posición en
+  ambos canales: mono-seguro (medido 0,00 dB de pérdida).
+- **Presets**: **Scratch de coro** (CHIRP 1/8, corte filoso) y
+  **Frenada scratch** (BABY 1/4, tirón fuerte, más vinilo).
+- **Compatibilidad**: índice nuevo al final del enum (16),
+  proyectos V13 y anteriores abren igual (estado versión 14,
+  códigos `Trzo`/`Trz1` y tag `TRAZO` intactos). Grilla de 12
+  píldoras 2×6 exactas, sin achicar la onda; el zoom queda en
+  rueda, **+** y Fit (la tecla **=** ahora elige SCRATCH).
 
 ## Qué cambió en la V13
 
@@ -334,7 +414,7 @@ renders, hilos seguros. El SWELL no se tocó.
   superior marca dónde está el playhead.
 - **Zoom**: rueda sobre la onda, −/+/Fit, arrastrar la regla para
   pan, Shift+rueda pan. Snap off/compás/tiempo/1/16 con el botón
-  Snap. **Atajos V13**: 1–9/0/− eligen efecto, **C** CAPTURAR,
+  Snap. **Atajos V14**: 1–9/0/−/= eligen efecto, **C** CAPTURAR,
   **P** preview; tooltips en todo al pasar el mouse.
 - **Goma**: **clic derecho y arrastrar** despinta solo lo que toca
   y parte zonas, sin cambiar de herramienta; clic derecho simple
@@ -356,7 +436,7 @@ renders, hilos seguros. El SWELL no se tocó.
 
 Sin zonas, FACON deja pasar el audio intacto, sin latencia agregada.
 
-## Los 11 efectos (MIX + parámetros; DELAY/THROW/SWELL expandidos)
+## Los 12 efectos (MIX + parámetros; DELAY/THROW/SWELL/SCRATCH/STUTTER expandidos)
 
 | Efecto | Parámetros | Qué hace |
 |---|---|---|
@@ -366,18 +446,20 @@ Sin zonas, FACON deja pasar el audio intacto, sin latencia agregada.
 | DELAY 2 | Tiempo, Feedback, Low/High-cut, Modo, Ducking, Ancho | Segunda capa de eco independiente, para doble delay creativo |
 | REVERB | Tamaño, Tono, Predelay | FDN plate→hall modulada, retorno filtrado |
 | REVERSE | Largo, Tono, Trémolo | Frase invertida + reverb, trémolo al tempo |
-| STUTTER | Rate, Gate, Build | Repeticiones al tempo que crecen y se abren |
+| STUTTER | Tiempo, Modo, Gate, Build, Pitch, Filtro, Pan | Slices al tempo: clásico, build que acelera, palíndromo, azar, gate |
 | TAPE | Frenada, Wow, Saturación | Tape-stop con wow/flutter |
 | DOUBLER | Ancho, Detune, Modulación | Doble voz modulada, abre el estéreo |
 | OCTAVA | Octava (−12/+12/ambas), Tono, Ancho | Capa paralela de peso o aire |
 | PHONE | Suciedad, Resonancia, Ancho banda | Teléfono con saturación paralela |
+| SCRATCH | Tiempo, Patrón, Recorrido, Empuje, Tirón, Corte, Vinilo | Varispeed pintable al tempo: baby, chirp, transformer, scribble |
 
 Presets: Entrada de cristal, Entrada profunda, Respiro corto, Throw
 de coro (3/16 cálido), Doble eco criollo (DELAY 3/16 + DELAY 2
 1/4 al mismo tiempo), Eco que florece, Eco de pulpería (1/4 oscuro
 con ducking), Rebote criollo (1/8 ping-pong brillante), Reverb que
-florece, Sombra, Peso, Brillo, Teléfono roto, Stutter de transición,
-Doble de coro, Frenada de coro (TAPE), Entrada al reves (REVERSE).
+florece, Sombra, Peso, Brillo, Teléfono roto, Stutter de coro, Roll al drop y Tartamudo criollo (STUTTER),
+Doble de coro, Frenada de coro (TAPE), Entrada al reves (REVERSE),
+Scratch de coro y Frenada scratch (SCRATCH).
 
 ## Compilar el .vst3
 
@@ -391,7 +473,7 @@ Doble de coro, Frenada de coro (TAPE), Entrada al reves (REVERSE).
    `FACON-VST3-Windows`, ruta
    `build/FACON_artefacts/Release/VST3/FACON.vst3`.
 2. La compilación arranca sola (o Actions → Run workflow). Incluye
-   la prueba automática de los 11 efectos, divisiones y filtro del
+   la prueba automática de los 12 efectos, divisiones y filtro del
    delay, volumen/largo del swell, delta y bloques de 4 compases.
 3. Verde → descargá el artefacto **FACON-VST3-Windows**,
    descomprimilo, cerrá Ableton y copiá la carpeta `FACON.vst3` a
@@ -409,7 +491,7 @@ Visual Studio 2022 Community (C++) + CMake en PATH, doble clic en
 
 ## Qué hay en el proyecto
 
-- `Source/TrazoDSP.h` — motor de los 11 efectos sin dependencias:
+- `Source/TrazoDSP.h` — motor de los 12 efectos sin dependencias:
   FDN, ecos con ducking, swell, octava, presets, goma, delta
   exacto, bloques de 4 compases y marca/nombre en un solo lugar
   (`kBrandName` / `kProductName`).
@@ -426,7 +508,7 @@ Visual Studio 2022 Community (C++) + CMake en PATH, doble clic en
   `juce::Colour`, tipografías, guarda/silueta en `juce::Path` y
   el `CustomLookAndFeel` (perillas 52/68px, botones, combo).
 - `Tests/dsp_test.cpp` — prueba automática (también corre en CI).
-- `CMakeLists.txt` — JUCE 8.0.12, VST3 + Standalone, versión 0.11.0,
+- `CMakeLists.txt` — JUCE 8.0.12, VST3 + Standalone, versión 0.15.0,
   producto FACON, compañía GAUCHO PLUGINS.
 
 Nombre, códigos (`Trzo`/`Trz1`) e identidad son propios. Si algún
